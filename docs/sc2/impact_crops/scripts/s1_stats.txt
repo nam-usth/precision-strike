@@ -1,0 +1,133 @@
+k=-2 (-80ms) f14
+  white n=10 largest=4 box 3x2 [255,82-257,83] c=(256,82)
+  hot   n=28 box 9x7 [252,81-260,87] c=(256,84) aspect H/W=0.78
+  rowWidths(6px from top) 8,2
+  orange n=4729 (pre 4729) box [91,1-339,259]  dark n=1386 (pre 1386)
+  brightest3x3 at (256,83) mean lum 235  rel impact (63,-87)
+  ringDeltaRGB(r: dR/dG/dB, y scaled 1.35) 15:0/0/0 30:0/0/0 45:0/0/0 60:0/0/0 80:0/0/0 100:0/0/0 125:0/0/0 150:0/0/0
+k=-1 (-40ms) f15
+  white n=10 largest=4 box 3x2 [255,82-257,83] c=(256,82)
+  hot   n=28 box 9x7 [252,81-260,87] c=(256,84) aspect H/W=0.78
+  rowWidths(6px from top) 8,2
+  orange n=4722 (pre 4729) box [91,1-339,259]  dark n=1378 (pre 1386)
+  brightest3x3 at (256,83) mean lum 235  rel impact (63,-87)
+  ringDeltaRGB(r: dR/dG/dB, y scaled 1.35) 15:0/0/0 30:-0/0/0 45:0/0/0 60:0/-0/0 80:-0/-0/-0 100:0/-0/0 125:0/0/-0 150:-0/0/-0
+k=0 (0ms) f16
+  white n=2957 largest=2852 box 62x102 [166,90-227,191] c=(195,146)
+  hot   n=4154 box 72x108 [158,89-229,196] c=(193,146) aspect H/W=1.50
+  rowWidths(6px from top) 43,43,45,47,48,49,52,55,59,59,62,62,63,64,58,48,35,19
+  orange n=11153 (pre 4729) box [91,1-339,259]  dark n=961 (pre 1386)
+  brightest3x3 at (190,93) mean lum 240  rel impact (-3,-77)
+  ringDeltaRGB(r: dR/dG/dB, y scaled 1.35) 15:93/147/144 30:50/73/67 45:41/19/-1 60:41/16/-19 80:50/21/-10 100:38/20/6 125:15/9/5 150:1/0/-1
+k=1 (40ms) f17
+  white n=3106 largest=3027 box 56x102 [169,90-224,191] c=(195,147)
+  hot   n=4375 box 70x109 [158,87-227,195] c=(193,146) aspect H/W=1.56
+  rowWidths(6px from top) 38,44,46,47,48,48,53,61,60,60,60,61,58,58,57,49,43,32,4
+  orange n=10872 (pre 4729) box [91,1-339,259]  dark n=903 (pre 1386)
+  brightest3x3 at (190,93) mean lum 240  rel impact (-3,-77)
+  ringDeltaRGB(r: dR/dG/dB, y scaled 1.35) 15:99/151/147 30:52/68/60 45:38/17/-7 60:42/16/-20 80:49/20/-11 100:37/19/5 125:16/9/4 150:5/2/-0
+k=2 (80ms) f18
+  white n=3017 largest=2364 box 61x73 [167,119-227,191] c=(197,156)
+  hot   n=4266 box 65x111 [165,85-229,195] c=(195,148) aspect H/W=1.71
+  rowWidths(6px from top) 10,28,32,28,29,30,45,53,60,64,65,63,62,63,62,54,48,36,32
+  orange n=10986 (pre 4729) box [91,1-339,259]  dark n=881 (pre 1386)
+  brightest3x3 at (193,91) mean lum 240  rel impact (0,-79)
+  ringDeltaRGB(r: dR/dG/dB, y scaled 1.35) 15:101/154/151 30:54/91/85 45:40/24/-2 60:44/19/-18 80:50/22/-9 100:38/20/6 125:17/10/5 150:6/3/1
+k=3 (120ms) f19
+  white n=2779 largest=2136 box 62x66 [167,125-228,190] c=(198,158)
+  hot   n=4105 box 68x110 [164,84-231,193] c=(196,146) aspect H/W=1.62
+  rowWidths(6px from top) 13,22,29,29,28,31,33,48,57,64,68,67,64,66,65,57,48,32,23
+  orange n=11022 (pre 4729) box [91,1-339,259]  dark n=842 (pre 1386)
+  brightest3x3 at (193,91) mean lum 240  rel impact (0,-79)
+  ringDeltaRGB(r: dR/dG/dB, y scaled 1.35) 15:100/153/150 30:59/100/93 45:36/23/-1 60:43/19/-16 80:50/23/-9 100:39/20/5 125:17/10/6 150:6/3/1
+k=4 (160ms) f20
+  white n=2469 largest=1639 box 62x61 [168,127-229,187] c=(202,159)
+  hot   n=3886 box 71x104 [163,87-233,190] c=(196,148) aspect H/W=1.46
+  rowWidths(6px from top) 22,28,30,26,25,31,40,52,63,67,70,69,71,71,64,60,46,24
+  orange n=10271 (pre 4729) box [91,1-339,259]  dark n=907 (pre 1386)
+  brightest3x3 at (193,91) mean lum 240  rel impact (0,-79)
+  ringDeltaRGB(r: dR/dG/dB, y scaled 1.35) 15:110/156/150 30:61/108/102 45:25/17/-2 60:35/16/-15 80:49/23/-7 100:39/18/2 125:16/10/6 150:6/4/2
+k=5 (200ms) f21
+  white n=2051 largest=1160 box 55x58 [175,130-229,187] c=(205,157)
+  hot   n=3973 box 72x105 [162,86-233,190] c=(196,147) aspect H/W=1.46
+  rowWidths(6px from top) 25,32,31,30,36,31,37,53,63,62,69,70,72,72,71,62,51,30
+  orange n=9726 (pre 4729) box [91,1-339,259]  dark n=850 (pre 1386)
+  brightest3x3 at (193,91) mean lum 240  rel impact (0,-79)
+  ringDeltaRGB(r: dR/dG/dB, y scaled 1.35) 15:108/154/147 30:63/111/105 45:18/15/-1 60:30/12/-15 80:46/20/-9 100:37/18/2 125:16/8/3 150:4/3/3
+k=6 (240ms) f22
+  white n=1484 largest=411 box 36x30 [193,130-228,159] c=(209,143)
+  hot   n=3524 box 72x105 [161,86-232,190] c=(196,145) aspect H/W=1.46
+  rowWidths(6px from top) 26,32,32,30,31,31,37,56,57,61,70,70,69,69,66,59,50,30
+  orange n=8781 (pre 4729) box [91,1-339,259]  dark n=902 (pre 1386)
+  brightest3x3 at (200,132) mean lum 240  rel impact (7,-38)
+  ringDeltaRGB(r: dR/dG/dB, y scaled 1.35) 15:109/147/141 30:69/115/110 45:8/13/-0 60:19/6/-17 80:42/17/-11 100:36/18/2 125:15/9/3 150:2/1/-1
+k=7 (280ms) f23
+  white n=1345 largest=326 box 34x24 [193,130-226,153] c=(208,141)
+  hot   n=3379 box 74x106 [160,85-233,190] c=(198,145) aspect H/W=1.43
+  rowWidths(6px from top) 29,30,31,30,33,31,31,39,46,55,69,72,71,73,70,60,56,32
+  orange n=7967 (pre 4729) box [91,0-339,259]  dark n=962 (pre 1386)
+  brightest3x3 at (200,132) mean lum 240  rel impact (7,-38)
+  ringDeltaRGB(r: dR/dG/dB, y scaled 1.35) 15:114/148/138 30:68/115/114 45:2/11/0 60:12/3/-17 80:37/15/-11 100:35/17/2 125:14/8/3 150:1/-0/-3
+k=8 (320ms) f24
+  white n=806 largest=66 box 11x15 [208,169-218,183] c=(213,175)
+  hot   n=3185 box 75x110 [160,82-234,191] c=(198,144) aspect H/W=1.47
+  rowWidths(6px from top) 27,33,31,32,35,41,35,34,41,42,57,69,70,73,73,69,59,50,19
+  orange n=6801 (pre 4729) box [91,1-339,259]  dark n=1036 (pre 1386)
+  brightest3x3 at (209,136) mean lum 240  rel impact (16,-34)
+  ringDeltaRGB(r: dR/dG/dB, y scaled 1.35) 15:109/138/127 30:67/112/107 45:-0/13/5 60:5/-2/-17 80:31/11/-11 100:33/17/3 125:13/8/3 150:2/1/-2
+k=9 (360ms) f25
+  white n=524 largest=20 box 7x5 [216,164-222,168] c=(219,166)
+  hot   n=1856 box 75x66 [160,125-234,190] c=(202,158) aspect H/W=0.88
+  rowWidths(6px from top) 33,44,43,44,60,69,73,70,47,46,33
+  orange n=6408 (pre 4729) box [91,1-339,259]  dark n=1089 (pre 1386)
+  brightest3x3 at (193,89) mean lum 240  rel impact (0,-81)
+  ringDeltaRGB(r: dR/dG/dB, y scaled 1.35) 15:105/134/122 30:64/105/100 45:5/20/13 60:-0/-5/-19 80:34/16/-6 100:36/21/8 125:15/10/6 150:2/1/-1
+k=10 (400ms) f26
+  white n=374 largest=12 box 4x7 [197,180-200,186] c=(199,183)
+  hot   n=567 box 39x39 [190,119-228,157] c=(209,138) aspect H/W=1.00
+  rowWidths(6px from top) 11,34,34,37,38,29,8
+  orange n=5910 (pre 4729) box [91,1-339,259]  dark n=1132 (pre 1386)
+  brightest3x3 at (212,181) mean lum 240  rel impact (19,11)
+  ringDeltaRGB(r: dR/dG/dB, y scaled 1.35) 15:109/128/121 30:77/107/105 45:10/26/19 60:-6/-9/-20 80:31/12/-8 100:35/19/7 125:14/10/6 150:1/1/-2
+k=11 (440ms) f27
+  white n=273 largest=14 box 5x6 [208,170-212,175] c=(210,173)
+  hot   n=499 box 41x34 [189,156-229,189] c=(210,175) aspect H/W=0.83
+  rowWidths(6px from top) 13,22,37,35,35,32
+  orange n=5817 (pre 4729) box [91,1-339,259]  dark n=1243 (pre 1386)
+  brightest3x3 at (213,181) mean lum 238  rel impact (20,11)
+  ringDeltaRGB(r: dR/dG/dB, y scaled 1.35) 15:110/125/110 30:75/103/95 45:13/29/21 60:-5/-4/-14 80:27/10/-9 100:33/18/6 125:12/9/5 150:-1/-1/-3
+k=12 (480ms) f28
+  white n=120 largest=7 box 3x5 [217,172-219,176] c=(218,174)
+  hot   n=351 box 36x29 [195,158-230,186] c=(215,173) aspect H/W=0.81
+  rowWidths(6px from top) 11,34,35,25,19
+  orange n=4969 (pre 4729) box [91,1-339,259]  dark n=1862 (pre 1386)
+  brightest3x3 at (219,175) mean lum 238  rel impact (26,5)
+  ringDeltaRGB(r: dR/dG/dB, y scaled 1.35) 15:99/103/82 30:72/91/77 45:8/18/9 60:-17/-12/-20 80:18/4/-12 100:27/14/3 125:7/4/1 150:-1/-1/-4
+k=13 (520ms) f29
+  white n=69 largest=6 box 3x4 [217,173-219,176] c=(218,175)
+  hot   n=262 box 29x32 [206,158-234,189] c=(220,173) aspect H/W=1.10
+  rowWidths(6px from top) 18,19,18,18,20,3
+  orange n=4917 (pre 4729) box [91,1-339,259]  dark n=2276 (pre 1386)
+  brightest3x3 at (219,175) mean lum 238  rel impact (26,5)
+  ringDeltaRGB(r: dR/dG/dB, y scaled 1.35) 15:101/98/75 30:71/83/68 45:2/10/-0 60:-22/-16/-23 80:12/1/-14 100:23/11/1 125:6/3/-0 150:-0/-0/-3
+k=14 (560ms) f30
+  white n=35 largest=4 box 3x2 [217,173-219,174] c=(218,174)
+  hot   n=239 box 40x22 [186,121-225,142] c=(206,130) aspect H/W=0.55
+  rowWidths(6px from top) 28,30,30,7
+  orange n=5108 (pre 4729) box [91,1-339,259]  dark n=2610 (pre 1386)
+  brightest3x3 at (214,180) mean lum 236  rel impact (21,10)
+  ringDeltaRGB(r: dR/dG/dB, y scaled 1.35) 15:98/91/66 30:69/80/64 45:2/9/-1 60:-31/-25/-31 80:5/-4/-18 100:19/8/-1 125:9/6/1 150:-1/-1/-4
+k=15 (600ms) f31
+  white n=13 largest=2 box 1x2 [210,172-210,173] c=(210,173)
+  hot   n=179 box 22x30 [208,158-229,187] c=(220,175) aspect H/W=1.36
+  rowWidths(6px from top) 12,10,7,18,20
+  orange n=5199 (pre 4729) box [91,1-339,259]  dark n=2960 (pre 1386)
+  brightest3x3 at (219,175) mean lum 234  rel impact (26,5)
+  ringDeltaRGB(r: dR/dG/dB, y scaled 1.35) 15:99/85/59 30:66/71/52 45:-2/2/-7 60:-31/-23/-28 80:1/-8/-19 100:18/8/-1 125:10/6/3 150:-1/-1/-3
+k=16 (640ms) f32
+  white n=3 largest=1 box 1x1 [255,82-255,82] c=(255,82)
+  hot   n=112 box 14x22 [209,166-222,187] c=(216,178) aspect H/W=1.57
+  rowWidths(6px from top) 5,7,14,9
+  orange n=5991 (pre 4729) box [91,1-339,259]  dark n=3402 (pre 1386)
+  brightest3x3 at (215,183) mean lum 232  rel impact (22,13)
+  ringDeltaRGB(r: dR/dG/dB, y scaled 1.35) 15:95/73/43 30:55/51/32 45:-4/-0/-10 60:-41/-32/-35 80:-2/-10/-21 100:20/9/1 125:11/6/2 150:-2/-1/-3

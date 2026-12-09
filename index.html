@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Precision Strike</title>
+    <link rel="icon" href="data:,">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="css/styles.css?v=10">
+    <!-- Cache-busting (ABILITY_SPEC I-10): import lines never carry a query string; this map gives every module
+         changed in the ability rework its version. Keys and values are document-relative, so the map also works
+         when the game is served under a sub-path. Bump an entry whenever its module changes. -->
+    <script type="importmap">
+    {
+        "imports": {
+            "./js/core/game.js": "./js/core/game.js?v=cp19",
+            "./js/core/hud.js": "./js/core/hud.js?v=cp17",
+            "./js/core/minimap.js": "./js/core/minimap.js?v=cp17",
+            "./js/core/audio.js": "./js/core/audio.js?v=cp16",
+            "./js/entities/splash.js": "./js/entities/splash.js?v=cp16",
+            "./js/entities/nuke.js": "./js/entities/nuke.js?v=cp17",
+            "./js/entities/nukeRules.js": "./js/entities/nukeRules.js?v=cp16",
+            "./js/core/post.js": "./js/core/post.js?v=cp16",
+            "./js/entities/hangar.js": "./js/entities/hangar.js?v=cp17",
+            "./js/core/assets.js": "./js/core/assets.js?v=cp13",
+            "./js/core/ground.js": "./js/core/ground.js?v=cp13",
+            "./js/core/campus.js": "./js/core/campus.js?v=cp17",
+            "./js/core/vfx.js": "./js/core/vfx.js?v=cp13",
+            "./js/entities/strikePlan.js": "./js/entities/strikePlan.js?v=cp13",
+            "./js/entities/dropProfiles.js": "./js/entities/dropProfiles.js?v=cp13",
+            "./js/physics/ballistics.js": "./js/physics/ballistics.js?v=cp13",
+            "./js/entities/pathViz.js": "./js/entities/pathViz.js?v=cp13",
+            "./js/entities/plume.js": "./js/entities/plume.js?v=cp15",
+            "./js/entities/treeFire.js": "./js/entities/treeFire.js?v=cp18",
+            "./js/entities/ability.js": "./js/entities/ability.js?v=cp13",
+            "./js/entities/aircraft.js": "./js/entities/aircraft.js?v=cp13",
+            "./js/entities/bomb.js": "./js/entities/bomb.js?v=cp13",
+            "./js/entities/effects.js": "./js/entities/effects.js?v=cp13",
+            "./js/entities/armyRules.js": "./js/entities/armyRules.js?v=cp17",
+            "./js/entities/army.js": "./js/entities/army.js?v=cp17",
+            "./js/entities/campusNav.js": "./js/entities/campusNav.js?v=cp13",
+            "./js/entities/buildingRules.js": "./js/entities/buildingRules.js?v=cp16",
+            "./js/entities/buildings.js": "./js/entities/buildings.js?v=cp16",
+            "./js/core/scene.js": "./js/core/scene.js?v=cp17",
+            "./js/vfx/strikeFx.js": "./js/vfx/strikeFx.js?v=cp13",
+            "./js/vfx/aircraftFx.js": "./js/vfx/aircraftFx.js?v=cp13",
+            "./js/vfx/cameraFx.js": "./js/vfx/cameraFx.js?v=cp13",
+            "./js/vfx/billows.js": "./js/vfx/billows.js?v=cp13",
+            "./js/vfx/timeline.js": "./js/vfx/timeline.js?v=cp13",
+            "./js/vfx/textures.js": "./js/vfx/textures.js?v=cp13",
+            "./js/vfx/impactCore.js": "./js/vfx/impactCore.js?v=cp13",
+            "./js/vfx/groundFx.js": "./js/vfx/groundFx.js?v=cp13",
+            "./js/vfx/stubs/timeline0.js": "./js/vfx/stubs/timeline0.js?v=cp13",
+            "./js/vfx/stubs/layer0.js": "./js/vfx/stubs/layer0.js?v=cp13"
+        }
+    }
+    </script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="js/libs/OBJLoader.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+    <script type="module" src="js/main.js?v=10"></script>
+</head>
+<body>
+<div id="game-container"></div>
+
+<!-- SVG symbols of the HUD (original, drawn for this game) -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+        <symbol id="i-reticle" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="2.2"/><path d="M12 1.5v5M12 17.5v5M1.5 12h5M17.5 12h5"/></g></symbol>
+        <symbol id="i-jet" viewBox="0 0 24 24"><path fill="currentColor" d="M12 1.6l1.3 5.2v3.3l7.9 4.1v1.7l-7.9-1.9-.2 4.3 3.1 2.3v1.3L12 20.9l-4.2 1v-1.3l3.1-2.3-.2-4.3-7.9 1.9v-1.7l7.9-4.1V6.8z"/></symbol>
+        <symbol id="i-gear" viewBox="0 0 24 24"><g fill="none" stroke="currentColor"><circle cx="12" cy="12" r="8.2" stroke-width="3.2" stroke-dasharray="3.22 3.22"/><circle cx="12" cy="12" r="5.6" stroke-width="2"/><circle cx="12" cy="12" r="2" stroke-width="1.6"/></g></symbol>
+        <symbol id="i-sc2" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2 5h11l-3 14"/><circle cx="10" cy="19.5" r="3.2"/><path d="M15 5l3 1.5L15 8"/></g></symbol>
+        <symbol id="i-level" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2 6h20"/><path d="M9 6c3 0 5 4 6 13" stroke-dasharray="2 2"/><path d="M4 21h16"/></g></symbol>
+        <symbol id="i-dive-level" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2 3l8 8h12"/><path d="M13 11c2 1 3 4 3.5 9" stroke-dasharray="2 2"/><path d="M4 21h16"/></g></symbol>
+        <symbol id="i-dive-glide" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2 2l11 11"/><path d="M13 13l5 5" stroke-dasharray="2 2"/><path d="M4 21h16"/><path d="M13 13c3-1.5 5-1.5 8-.5"/></g></symbol>
+        <symbol id="i-toss" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2 17h6c3 0 5-4 7-10"/><path d="M10 15c3-7 7-8 10 3" stroke-dasharray="2 2"/><path d="M4 21h18"/></g></symbol>
+        <symbol id="i-random" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="17" height="17" rx="3"/><circle cx="8.5" cy="8.5" r=".9" fill="currentColor"/><circle cx="15.5" cy="15.5" r=".9" fill="currentColor"/><circle cx="12" cy="12" r=".9" fill="currentColor"/><circle cx="15.5" cy="8.5" r=".9" fill="currentColor"/><circle cx="8.5" cy="15.5" r=".9" fill="currentColor"/></g></symbol>
+        <symbol id="i-bomb" viewBox="0 0 24 24"><g fill="currentColor"><path d="M5 19c-1.5-1.5-.8-4.6 2.3-7.7l4-4c3.1-3.1 6.2-3.8 7.7-2.3s.8 4.6-2.3 7.7l-4 4C9.6 19.8 6.5 20.5 5 19z"/><path d="M4.4 15.4L1.5 16.5l2 2zM8.6 19.6L7.5 22.5l-2-2z"/></g></symbol>
+        <symbol id="i-nuke" viewBox="0 0 24 24"><g fill="currentColor"><circle cx="12" cy="12" r="2.3"/><path d="M12 9.2a2.8 2.8 0 0 0-2.4 1.4L5.4 8.2A7.7 7.7 0 0 1 12 4.3zM14.4 10.6a2.8 2.8 0 0 0 0 2.8l4.2 2.4a7.7 7.7 0 0 0 0-7.6zM9.6 13.4a2.8 2.8 0 0 0 2.4 1.4v4.9a7.7 7.7 0 0 1-6.6-3.9z"/></g></symbol>
+    </defs>
+</svg>
+
+<!-- ------------------------------------------------------------------ top -->
+<header class="hud-top">
+    <div class="card brand">
+        <svg class="ico big"><use href="#i-reticle"/></svg>
+        <h1>Precision<br>Strike</h1>
+        <div class="stats">
+            <div class="stat score"><em>Score</em><b id="score">0</b></div>
+            <div class="stat"><em>Kills</em><b id="stat-kills">0</b></div>
+            <div class="stat"><em>Enemies</em><b id="stat-enemies">0</b></div>
+            <div class="stat"><em>Strikes</em><b id="stat-strikes">0</b></div>
+        </div>
+    </div>
+    <div class="card destruction">
+        <div class="dl">Campus destroyed: <b id="destruction">0%</b></div>
+        <div class="meter"><i id="destruction-bar"></i></div>
+        <small><b id="stat-buildings">–</b> buildings standing</small>
+    </div>
+    <div class="top-right">
+        <label class="card paths">
+            <svg class="ico big"><use href="#i-jet"/></svg>
+            <span><b>Flight paths</b><small>Show trajectories (P)</small></span>
+            <input type="checkbox" id="show-paths" checked><span class="switch"></span>
+        </label>
+        <button class="card icon-btn" id="settings-button" title="Settings" aria-expanded="false"><svg class="ico big"><use href="#i-gear"/></svg></button>
+        <div class="card menu" id="settings-menu" hidden>
+            <h3>Settings</h3>
+            <label class="row"><span>Sound</span><input type="checkbox" id="enable-sound" checked><span class="switch"></span></label>
+            <div class="row"><span>Graphics (Q)</span><div class="seg" data-setting="quality"><button data-v="HIGH">High</button><button data-v="LOW">Low</button></div></div>
+            <div class="row"><span>Health bars (H)</span><div class="seg" data-setting="bars"><button data-v="always">All</button><button data-v="damaged">Hurt</button><button data-v="off">Off</button></div></div>
+            <div class="row"><span>View (C)</span><div class="seg" data-setting="view"><button data-v="default">Close</button><button data-v="overview">Campus</button></div></div>
+            <div class="row"><span>Performance (F)</span><div class="seg" data-setting="perf"><button data-v="on">On</button><button data-v="off">Off</button></div></div>
+            <button class="wide" id="help-button">Controls</button>
+        </div>
+    </div>
+</header>
+
+<!-- ------------------------------------------------------ side panels -->
+<!-- Both side panels fold down to their current choice; hovering (or focusing) one opens it. -->
+<aside class="card side left" id="technique-panel">
+    <h3>Bombing method <kbd>T</kbd></h3>
+    <button class="opt" data-technique="sc2" style="--c:#00ccff"><svg class="ico"><use href="#i-sc2"/></svg><span><b>Precision strike</b><small>SC2 lane, 64 m</small></span></button>
+    <button class="opt" data-technique="level" style="--c:#3fa9ff"><svg class="ico"><use href="#i-level"/></svg><span><b>Level</b><small>Horizontal run, 40 m</small></span></button>
+    <button class="opt" data-technique="dive-level" style="--c:#ff6a2a"><svg class="ico"><use href="#i-dive-level"/></svg><span><b>Dive-Level</b><small>Dive, level out, release</small></span></button>
+    <button class="opt" data-technique="dive-glide" style="--c:#ff9900"><svg class="ico"><use href="#i-dive-glide"/></svg><span><b>Dive-Glide</b><small>Release in the dive at θ</small></span></button>
+    <button class="opt" data-technique="toss" style="--c:#00cc66"><svg class="ico"><use href="#i-toss"/></svg><span><b>Toss</b><small>Pull up, loft it at θ</small></span></button>
+    <button class="opt" data-technique="random" style="--c:#9aa4ad"><svg class="ico"><use href="#i-random"/></svg><span><b>Random</b><small>One of the four old runs</small></span></button>
+    <div class="angle">
+        <label for="release-angle">Release angle θ <b id="release-angle-value">30°</b></label>
+        <input type="range" id="release-angle" min="15" max="60" step="5" value="30">
+        <small>Dive-Glide and Toss</small>
+    </div>
+</aside>
+
+<aside class="card side right" id="ordnance-panel">
+    <h3>Ordnance <kbd>N</kbd></h3>
+    <button class="opt" data-payload="bomb" style="--c:#ffd24a"><svg class="ico"><use href="#i-bomb"/></svg><span><b>Guided bomb</b><small class="armed">Armed</small></span></button>
+    <button class="opt" data-payload="nuke" style="--c:#ff3018"><svg class="ico"><use href="#i-nuke"/></svg><span><b>Tactical nuke</b><small id="nuke-state">Ready</small></span><i class="cd" id="nuke-cd"></i></button>
+    <dl class="specs" id="ordnance-specs"></dl>
+</aside>
+
+<!-- ------------------------------------------------------------ bottom -->
+<footer class="hud-bottom">
+    <div class="card minimap"><canvas id="minimap" width="168" height="184" title="Click to look there"></canvas></div>
+    <div class="card fleet">
+        <div class="fleet-head"><span>Flight line</span><span><b id="stat-fighters">10/10</b> ready · keys 1–0 pick the next fighter</span></div>
+        <div class="fleet-row" id="fleet"></div>
+    </div>
+</footer>
+
+<div id="status">Starting…</div>
+<div id="perf" hidden></div>
+<div id="screen-flash"></div>
+<div id="crosshair" hidden></div>
+
+<div id="start-screen">
+    <div class="start-content">
+        <h2>Precision Strike</h2>
+        <p>Armed men hold the USTH Hoa Lac campus: squads and their cars patrol between the
+           buildings. Click a building or the ground to call a strike: one fighter, one bomb, dead on the reticle.
+           Hover the left panel to pick the bombing method (the SC2 strike, or the old Level, Dive-Level, Dive-Glide
+           and Toss runs with a release angle θ) and the right one for the ordnance. Buildings collapse into rubble.</p>
+        <ul class="controls">
+            <li><kbd>Left-click</kbd> a building or the ground: strike there</li>
+            <li><kbd>1</kbd>–<kbd>0</kbd> pick the next fighter (10 fighters, each back 5 s after its sortie)</li>
+            <li><kbd>Right-drag</kbd> orbit · <kbd>Wheel</kbd> zoom · <kbd>WASD</kbd> / arrow keys / <kbd>Middle-drag</kbd> pan · click the map</li>
+            <li><kbd>C</kbd> close-up / campus view · <kbd>T</kbd> next bombing method · <kbd>P</kbd> flight paths on / off</li>
+            <li><kbd>N</kbd> bomb / nuke (a 2 s warning, then everything within 96 m goes; one every 8 s)</li>
+            <li><kbd>H</kbd> health bars · <kbd>Q</kbd> graphics HIGH / LOW · <kbd>F</kbd> performance</li>
+        </ul>
+        <button id="start-button">Start</button>
+    </div>
+</div>
+</body>
+</html>

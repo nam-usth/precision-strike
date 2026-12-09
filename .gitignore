@@ -1,0 +1,9 @@
+# generated harness output (1.4 GB of frames, plus temporary Chrome profiles)
+tools/harness/shots/
+# snapshots of the folder from before git; the history replaces them
+backup_*.zip
+# local Claude Code settings
+.claude/settings.local.json
+node_modules/
+.DS_Store
+Thumbs.db

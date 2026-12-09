@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Strike VFX atlas</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { --bg: #15171a; --panel: #1f2328; --fg: #d8dde3; --dim: #8a939c; --acc: #ffb36b; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 13px/1.4 system-ui, sans-serif; }
+  header { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; padding: 10px 16px; background: var(--panel); position: sticky; top: 0; z-index: 2; }
+  header h1 { font-size: 15px; margin: 0 8px 0 0; color: var(--acc); }
+  label { color: var(--dim); }
+  select, input { background: #2a2f36; color: var(--fg); border: 1px solid #3a414a; border-radius: 4px; padding: 2px 4px; }
+  #stat { color: var(--dim); }
+  main { padding: 12px 16px; }
+  canvas { image-rendering: pixelated; max-width: 100%; display: block; margin-bottom: 12px; background: #000; }
+  .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; }
+  h2 { font-size: 13px; color: var(--dim); font-weight: 500; margin: 8px 0 6px; }
+</style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head>
+<body>
+<header>
+  <h1>Strike VFX atlas</h1>
+  <label>View <select id="view">
+    <option value="lit">lit through a ramp</option><option value="rgba">RGBA as stored</option>
+    <option value="r">R coverage</option><option value="g">G heat / shade</option><option value="b">B noise</option><option value="a">A noise</option>
+  </select></label>
+  <label>Cells <select id="cells">
+    <option value="explo">EXPLO 0-31</option><option value="fume">FUME 32-63</option><option value="misc">64-95</option><option value="all">all 96</option>
+  </select></label>
+  <label>Ramp <select id="ramp">
+    <option value="auto">auto</option><option value="0">FIRE</option><option value="1">FUME</option><option value="2">SMOKE</option><option value="3">SPARK</option>
+    <option value="4">PEARL</option><option value="5">WARP</option><option value="6">TAIL</option><option value="7">EMBER</option>
+  </select></label>
+  <label>T <input id="T" type="range" min="0" max="1.25" step="0.01" value="0.7"> <b id="Tv">0.70</b></label>
+  <label>heatK <input id="K" type="range" min="0" max="1" step="0.01" value="0.8"> <b id="Kv">0.80</b></label>
+  <label>Column ms <input id="ms" type="range" min="0" max="2000" step="40" value="400"> <b id="msv">400</b></label>
+  <span id="stat">building…</span>
+</header>
+<main>
+  <div class="row"><div><h2>Cells</h2><canvas id="sheet"></canvas></div></div>
+  <div class="row">
+    <div><h2>Mock column (texture review only, not COLUMN's layer), SC2 camera</h2><canvas id="mock" width="525" height="329"></canvas></div>
+    <div><h2>Ramps (display colour, brightness above 1 drawn as the line)</h2><canvas id="ramps"></canvas></div>
+  </div>
+</main>
+<script type="module">
+// atlas-view.html — TEXTURES' viewer for the strike-VFX atlas (js/vfx/textures.js) and the harness page of
+// tools/harness/atlas.mjs. URL: ?tex=live|stub (which textures module), ?sprites=live|stub.
+// window.AV exposes the dump functions the harness calls; everything is deterministic (no Math.random).
+const q = new URLSearchParams(location.search);
+const TEX = { live: '../js/vfx/textures.js', stub: '../js/vfx/stubs/textures0.js' }[q.get('tex') || 'live'];
+const SPR = { live: '../js/vfx/sprites.js', stub: '../js/vfx/stubs/sprites0.js' }[q.get('sprites') || 'live'];
+if (!TEX || !SPR) throw new Error(`atlas-view: unknown ?tex=${q.get('tex')} or ?sprites=${q.get('sprites')} (use live or stub)`);
+const C = await import('../js/vfx/common.js');
+const TL = await import('../js/vfx/timeline.js');
+const texMod = await import(TEX);
+const { SpriteEngine } = await import(SPR);
+const { key, lerp, clamp, hash, TAU, CELL, RAMP, MODE, BATCH } = C;
+
+// ------------------------------------------------------------------ build
+const glCanvas = document.createElement('canvas');
+glCanvas.width = 1050; glCanvas.height = 658;
+const renderer = new THREE.WebGLRenderer({ canvas: glCanvas, antialias: false, preserveDrawingBuffer: true });
+renderer.setPixelRatio(1);
+renderer.setSize(1050, 658, false);
+const ramps = TL.RAMPS;
+let atlas = await texMod.buildAtlas(renderer, { ramps });
+const rampPx = atlas.rampPixels || atlas.ramps.image.data;
+
+function fnv(u8) { let h = 0x811c9dc5; for (let i = 0; i < u8.length; i += 1) { h ^= u8[i]; h = Math.imul(h, 0x01000193); } return h >>> 0; }
+
+// ------------------------------------------------------------------ CPU shading of cells (as the sprite shader does it)
+const tone = (c) => {   // the composite's tone curve (sprites uHdr = 0 path)
+  const m = Math.max(c[0], c[1], c[2]);
+  if (m > 0.9) { const s = Math.min((m - 0.9) / 0.1, 1e4), mt = 0.9 + 0.1 * s / (1 + s); for (let i = 0; i < 3; i++) c[i] *= mt / m; }
+  return c;
+};
+function rampAt(row, T, out) {
+  const u = clamp(T / 1.25, 0, 1) * 255, i0 = Math.floor(u), i1 = Math.min(255, i0 + 1), f = u - i0;
+  for (let k = 0; k < 4; k++) out[k] = (rampPx[(row * 256 + i0) * 4 + k] * (1 - f) + rampPx[(row * 256 + i1) * 4 + k] * f) / 255;
+  const b = out[3] * 4; out[0] *= b; out[1] *= b; out[2] *= b;
+  return out;
+}
+const autoRamp = (c) => c < 32 ? RAMP.FIRE : c < 64 ? RAMP.FUME : c < 68 ? RAMP.SMOKE : c === 72 ? RAMP.TAIL : c < 74 ? RAMP.SPARK
+  : c < 78 ? -1 : c < 86 ? RAMP.PEARL : c < 90 ? RAMP.FIRE : c === 90 ? RAMP.WARP : c === 91 ? RAMP.EMBER : c === 92 ? -1 : c === 93 ? RAMP.SPARK : RAMP.FIRE;
+
+// One cell -> ImageData at `size` px (box-filtered like a mip level). mode: lit | rgba | r | g | b | a.
+// aspect < 1 squeezes the cell horizontally about its centre (GOURD is drawn 38 x 80, aspect 0.475).
+function cellImage(c, { mode = 'lit', T = 0.7, heatK = 0.8, ramp = 'auto', cover = 0.95, bg = [0.49, 0.40, 0.31], size = 128, aspect = 1 } = {}) {
+  const P = atlas.cellPx, Wd = atlas.cols * P, k = P / size, src = atlas.pixels;
+  const x0 = (c % atlas.cols) * P, y0 = Math.floor(c / atlas.cols) * P;
+  const img = new ImageData(size, size), rr = ramp === 'auto' ? autoRamp(c) : Number(ramp), tmp = [0, 0, 0, 0];
+  for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) {
+    let s0 = 0, s1 = 0, s2 = 0, s3 = 0;
+    const is = Math.floor((i + 0.5 - size / 2) / aspect + size / 2);
+    if (is >= 0 && is < size) for (let b = 0; b < k; b++) for (let a = 0; a < k; a++) {
+      const o = ((y0 + j * k + b) * Wd + x0 + is * k + a) * 4;
+      s0 += src[o]; s1 += src[o + 1]; s2 += src[o + 2]; s3 += src[o + 3];
+    }
+    const n = k * k * 255, R = s0 / n, G = s1 / n, B = s2 / n, A = s3 / n;
+    let out;
+    if (mode === 'lit') {
+      let col;
+      if (rr >= 0) col = rampAt(rr, T * (1 - heatK + heatK * G), tmp).slice(0, 3);
+      else col = [0.42 * (1 - heatK + heatK * G), 0.36 * (1 - heatK + heatK * G), 0.30 * (1 - heatK + heatK * G)];
+      out = tone([bg[0] * (1 - R * cover) + col[0] * R, bg[1] * (1 - R * cover) + col[1] * R, bg[2] * (1 - R * cover) + col[2] * R]);
+    } else if (mode === 'rgba') out = [R, G, B];
+    else { const v = { r: R, g: G, b: B, a: A }[mode]; out = [v, v, v]; }
+    const d = ((size - 1 - j) * size + i) * 4;   // flip: up is up
+    img.data[d] = clamp(Math.round(out[0] * 255), 0, 255); img.data[d + 1] = clamp(Math.round(out[1] * 255), 0, 255);
+    img.data[d + 2] = clamp(Math.round(out[2] * 255), 0, 255); img.data[d + 3] = 255;
+  }
+  return img;
+}
+function sheet({ cells, cols = 8, size = 128, label = true, ...o }) {
+  const rows = Math.ceil(cells.length / cols), cv = document.createElement('canvas');
+  cv.width = cols * size; cv.height = rows * size;
+  const g = cv.getContext('2d');
+  g.fillStyle = '#000'; g.fillRect(0, 0, cv.width, cv.height);
+  cells.forEach((c, n) => {
+    g.putImageData(cellImage(c, { size, ...o }), (n % cols) * size, Math.floor(n / cols) * size);
+    if (label) { g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect((n % cols) * size, Math.floor(n / cols) * size, 26, 13); g.fillStyle = '#ffd27f'; g.font = '10px monospace'; g.fillText(String(c), (n % cols) * size + 2, Math.floor(n / cols) * size + 10); }
+  });
+  return cv;
+}
+function rampsCanvas({ w = 512, rowH = 34 } = {}) {
+  const names = Object.keys(RAMP), cv = document.createElement('canvas');
+  cv.width = w + 70; cv.height = names.length * rowH;
+  const g = cv.getContext('2d'), tmp = [0, 0, 0, 0];
+  g.fillStyle = '#111'; g.fillRect(0, 0, cv.width, cv.height);
+  names.forEach((nm, r) => {
+    const y = r * rowH;
+    for (let x = 0; x < w; x++) {
+      const T = x / (w - 1) * 1.25, c = tone(rampAt(r, T, tmp).slice(0, 3));
+      g.fillStyle = `rgb(${c.map(v => Math.round(clamp(v, 0, 1) * 255)).join(',')})`; g.fillRect(70 + x, y, 1, rowH - 4);
+    }
+    g.strokeStyle = '#00e0ff'; g.beginPath();
+    for (let x = 0; x < w; x++) { const b = rampAt(r, x / (w - 1) * 1.25, tmp)[3] * 4; const yy = y + rowH - 4 - clamp((b - 1) / 3, 0, 1) * (rowH - 6); x ? g.lineTo(70 + x, yy) : g.moveTo(70 + x, yy); }
+    g.stroke();
+    g.fillStyle = '#ccc'; g.font = '11px monospace'; g.fillText(nm, 4, y + rowH / 2 + 3);
+  });
+  return cv;
+}
+
+// ------------------------------------------------------------------ mock column (review only)
+// A rough stand-in for COLUMN's emitters (SPEC 1.1.4) so the cells can be judged in combination at the SC2
+// camera. It is NOT the column layer; COLUMN owns the real one.
+const scene = new THREE.Scene();
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(2000, 2000), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.50, 0.40, 0.31) }));
+ground.rotation.x = -Math.PI / 2; scene.add(ground);
+const camera = new THREE.PerspectiveCamera(27, 1050 / 658, 1, 3000);
+const sprites = new SpriteEngine({ THREE, scene, renderer, atlas, quality: 'HIGH', hdr: false });
+const G5 = [null, [-34, 3], [-12, 42], [15, 3], [29, 41], [11, -52]];
+function setCam(anchor = 1, cam = 'sc2') {
+  if (cam === 'close') { camera.fov = 32; camera.position.set(-10, 120, 95); camera.lookAt(0, 12, 0); }
+  else if (cam === 'side') { camera.fov = 40; camera.position.set(-170, 45, 60); camera.lookAt(0, 25, 0); }
+  else { const T = [-G5[anchor][0], -G5[anchor][1]]; camera.fov = 27; camera.position.set(T[0], 281.9, T[1] + 190.1); camera.lookAt(T[0], 0, T[1]); }
+  camera.updateProjectionMatrix(); camera.updateMatrixWorld();
+}
+function mockParticles(seed = 7) {
+  const P = [], H = (i, s) => hash(i, seed * 977 + s);
+  for (let i = 0; i < 2; i++) P.push({ g: 'gourd', cell: CELL.GOURD + i, frames: 1, x: (i - 0.5) * 0.6, y: -3, z: (i - 0.5) * 0.6, w: 38, life: 1700 });
+  for (let i = 0; i < 40; i++) {
+    const ring = i < 32, a = TAU * H(i, 1), r = ring ? lerp(8.5, 12.5, H(i, 2)) : 5 * Math.sqrt(H(i, 2));
+    P.push({ g: 'p10', cell: CELL.FUME, frames: 32, x: r * Math.cos(a), y: ring ? lerp(4, 14, H(i, 3)) : lerp(12, 18, H(i, 3)), z: r * Math.sin(a),
+             w0: lerp(16, 22, H(i, 4)), w1: lerp(18, 25, H(i, 4)), out: lerp(1.5, 2.5, H(i, 5)), up: 0, life: lerp(1200, 1350, H(i, 7)), rot: TAU * H(i, 6), spin: (H(i, 8) - 0.5) * 0.7, skinR: 12.5 });
+  }
+  for (let i = 0; i < 16; i++) {
+    const a = TAU * H(i, 11), r = 2 * Math.sqrt(H(i, 12));
+    P.push({ g: 'p8', cell: CELL.FUME, frames: 32, x: r * Math.cos(a), y: lerp(6, 26, H(i, 13)), z: r * Math.sin(a), w0: lerp(12, 16, H(i, 14)), w1: lerp(12, 16, H(i, 14)),
+             out: 0, up: lerp(6, 9, H(i, 15)), life: lerp(500, 800, H(i, 16)), rot: TAU * H(i, 17), spin: (H(i, 18) - 0.5) * 0.7, core: 1, skinR: 99 });
+  }
+  for (let i = 0; i < 36; i++) {
+    const a = TAU * H(i, 21), r = 5 * Math.sqrt(H(i, 22));
+    P.push({ g: 'p3', cell: CELL.FUME, frames: 32, x: r * Math.cos(a), y: lerp(14, 58, H(i, 23)), z: r * Math.sin(a), w0: lerp(10, 16, H(i, 24)), w1: lerp(12, 18, H(i, 24)),
+             out: lerp(2, 4, H(i, 25)), up: lerp(3, 6, H(i, 26)), life: 1600, rot: TAU * H(i, 27), spin: (H(i, 28) - 0.5) * 0.7, skinR: 4 });
+  }
+  for (let i = 0; i < 44; i++) {
+    const cap = i >= 24, a = TAU * H(i, 31), r = (cap ? 5 : 4) * Math.sqrt(H(i, 32));
+    P.push({ g: 'p0', cell: CELL.EXPLO, frames: 32, x: r * Math.cos(a), y: cap ? lerp(54, 70, H(i, 33)) : lerp(8, 58, H(i, 33)), z: r * Math.sin(a),
+             w0: cap ? lerp(14, 20, H(i, 34)) : lerp(15, 21, H(i, 34)), w1: 0, out: 0, up: 0, life: 1760, rot: TAU * H(i, 37), spin: (H(i, 38) - 0.5) * 0.7, skinR: cap ? 3.5 : 3 });
+  }
+  return P;
+}
+const MOCK = mockParticles();
+const S = sprites.spec();
+function drawMock(ms) {
+  const t = ms / 1000;
+  sprites.begin(t);
+  const heatK = key(TL.HEATK, ms), skinK = key(TL.SKIN, ms), rise = key(TL.COLUMN.rise, ms), grow = key(TL.COLUMN.grow, ms);
+  for (const p of MOCK) {
+    if (ms > (p.g === 'p0' || p.g === 'p3' ? 2880 : p.life)) continue;
+    const ease = 1 - Math.exp(-ms / 83);
+    const rh = Math.hypot(p.x, p.z) || 1;
+    const x = p.x + (p.out || 0) * ease * p.x / rh, z = p.z + (p.out || 0) * ease * p.z / rh;
+    const y = p.y + (p.up || 0) * ease + rise * Math.max(0, p.y) / 76;
+    const h = clamp((y - 8) / 52, 0, 1);
+    Object.assign(S, { x, y, z, rot: p.rot + (p.spin || 0) * t, a: 1, cover: 0.95, heatK, boil: 0.15, soft: 2, sortBias: 0, pull: 0, erode: 0, r: 1, g: 1, b: 1 });
+    if (p.g === 'gourd') {
+      Object.assign(S, { mode: MODE.AXIS, ax: 0, ay: 1, az: 0, y: p.y + 40 * grow + rise * 0.5, w: p.w * grow, h: 80 * grow, cell: p.cell, frames: 1, frame: 0,
+                         ramp: RAMP.FIRE, temp: TL.heatAt(ms, 0.45) - 0.05, sortBias: 4 });
+    } else {
+      const w = (p.w1 ? lerp(p.w0, p.w1, clamp(ms / 160, 0, 1)) : p.w0) * grow;
+      const rf = Math.hypot(x, z) / p.skinR;
+      const skin = Math.max(clamp((rf - 0.5) / 0.5, 0, 1), y > 66 ? 1 : 0);
+      let T = TL.heatAt(ms, h) - skin * skinK + (p.core ? 0.1 : 0);
+      let a = 1;
+      if (ms > 1520 && (p.g === 'p0' || p.g === 'p3')) a = key(TL.DEAD.clear, ms);
+      else if (ms > p.life - 120) a = clamp((p.life - ms) / 120, 0, 1);
+      Object.assign(S, { mode: MODE.BILLBOARD, w, h: 0, cell: p.cell, frames: 32, frame: Math.min(31, 31 * ms / p.life), ramp: p.g === 'p0' ? RAMP.FIRE : RAMP.FUME,
+                         temp: Math.max(0, T), a, pull: y - 0.28 * w < 0 ? 12 : 0, erode: T < 0.35 ? clamp((0.35 - T) / 0.35, 0, 1) * 0.5 : 0 });
+    }
+    sprites.put(BATCH.VOLUME, S);
+  }
+  sprites.end(camera);
+  renderer.render(scene, camera);
+}
+function mockFrame(ms, opts = {}) { setCam(opts.anchor || 1, opts.cam || 'sc2'); drawMock(ms); return glCanvas.toDataURL('image/png'); }
+
+// ------------------------------------------------------------------ GIF comparison sheet
+const loadImg = (src) => new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => rej(new Error('no ' + src)); im.src = src; });
+async function compareSheet({ times = [0, 120, 240, 400, 560, 720, 880, 1040, 1200], anchor = 1, ref = 16, box = [60, 150, 60, 30], zoom = 2 } = {}) {
+  const pt = [null, [193, 170], [237, 240], [293, 170], [324, 237], [282, 85]][anchor];
+  const bw = box[0] + box[2], bh = box[1] + box[3], tw = bw * zoom, th = bh * zoom;
+  const cv = document.createElement('canvas');
+  cv.width = times.length * (tw + 4); cv.height = 2 * th + 36;
+  const g = cv.getContext('2d');
+  g.fillStyle = '#000'; g.fillRect(0, 0, cv.width, cv.height); g.imageSmoothingEnabled = false;
+  for (let n = 0; n < times.length; n++) {
+    const ms = times[n], f = ref + Math.round(ms / 40), x = n * (tw + 4);
+    const im = await loadImg(`harness/ref/f${String(f).padStart(3, '0')}.png`);
+    g.drawImage(im, pt[0] - box[0], pt[1] - box[1], bw, bh, x, 16, tw, th);
+    setCam(anchor, 'sc2'); drawMock(ms);
+    g.imageSmoothingEnabled = true;
+    g.drawImage(glCanvas, (pt[0] - box[0]) * 2, (pt[1] - box[1]) * 2, bw * 2, bh * 2, x, 20 + th, tw, th);
+    g.imageSmoothingEnabled = false;
+    g.fillStyle = '#ffd27f'; g.font = '12px monospace'; g.fillText(`SC2 +${ms}`, x + 3, 12); g.fillText(`mock +${ms}`, x + 3, 32 + 2 * th);
+  }
+  return cv.toDataURL('image/png');
+}
+
+// ------------------------------------------------------------------ measurements
+// Silhouette stability: IoU of the R > 0.5 mask of each flipbook frame against frame 0; lumps across the
+// middle row (local maxima of G along the row through the cell centre, inside the coverage).
+function cellMask(c, thr = 0.5) {
+  const P = atlas.cellPx, Wd = atlas.cols * P, m = new Uint8Array(P * P), x0 = (c % atlas.cols) * P, y0 = Math.floor(c / atlas.cols) * P;
+  for (let j = 0; j < P; j++) for (let i = 0; i < P; i++) m[j * P + i] = atlas.pixels[((y0 + j) * Wd + x0 + i) * 4] > thr * 255 ? 1 : 0;
+  return m;
+}
+function stats() {
+  const out = { ms: atlas.ms, bake: atlas.bake || null, cellPx: atlas.cellPx, hash: fnv(atlas.pixels), flip: {} };
+  for (const [name, c0] of [['EXPLO', 0], ['FUME', 32]]) {
+    const m0 = cellMask(c0), iou = [], area = [];
+    let a0 = 0; for (const v of m0) a0 += v;
+    for (let f = 0; f < 32; f++) {
+      const m = cellMask(c0 + f); let inter = 0, uni = 0, a = 0;
+      for (let i = 0; i < m.length; i++) { inter += m[i] & m0[i]; uni += m[i] | m0[i]; a += m[i]; }
+      iou.push(+(inter / uni).toFixed(3)); area.push(+(a / a0).toFixed(3));
+    }
+    // lumps across: G maxima along 9 rows through the middle, inside coverage, min separation 6 px
+    const P = atlas.cellPx, Wd = atlas.cols * P, lumps = [];
+    for (let f = 0; f <= 20; f += 10) {
+      const x0 = ((c0 + f) % atlas.cols) * P, y0 = Math.floor((c0 + f) / atlas.cols) * P;
+      let tot = 0, rowsN = 0;
+      for (let jj = -40; jj <= 40; jj += 10) {
+        const j = 128 + jj; let cnt = 0, last = -99;
+        for (let i = 2; i < P - 2; i++) {
+          const o = ((y0 + j) * Wd + x0 + i) * 4, gc = atlas.pixels[o + 1];
+          if (atlas.pixels[o] < 128) continue;
+          if (gc > 150 && gc >= atlas.pixels[o - 4 + 1] && gc >= atlas.pixels[o + 4 + 1] && gc > atlas.pixels[o - 8 + 1] && gc > atlas.pixels[o + 8 + 1] && i - last > 6) { cnt++; last = i; }
+        }
+        tot += cnt; rowsN++;
+      }
+      lumps.push(+(tot / rowsN).toFixed(1));
+    }
+    out.flip[name] = { iou, area, lumpsAcross_f0_f10_f20: lumps };
+  }
+  // fire heat statistics: the coverage-weighted mean G of EXPLO + FUME (texels with R >= 0.5, every (P/32)th
+  // texel), exactly as billows.js measures it; the column's gRef is 0.68 x this. gSdMip: the SD of G over the
+  // covered texels of a 4 x 4 box-filtered copy (about the mip level the column samples on the SC2 camera).
+  {
+    const P = atlas.cellPx, Wd = atlas.cols * P, step = Math.max(1, P >> 5), px = atlas.pixels;
+    let sw = 0, sg = 0, n4 = 0, s4 = 0, q4 = 0;
+    for (let c = 0; c < 64; c++) {
+      const x0 = (c % atlas.cols) * P, y0 = Math.floor(c / atlas.cols) * P;
+      for (let y = 0; y < P; y += step) for (let x = 0; x < P; x += step) {
+        const o = ((y0 + y) * Wd + x0 + x) * 4, r = px[o] / 255;
+        if (r < 0.5) continue;
+        sw += r; sg += r * px[o + 1] / 255;
+      }
+      if (c % 32 > 20) continue;   // the mip SD over the hot frames 0-20 only
+      for (let y = 0; y + 4 <= P; y += 4) for (let x = 0; x + 4 <= P; x += 4) {
+        let r = 0, g = 0;
+        for (let b = 0; b < 4; b++) for (let a = 0; a < 4; a++) { const o = ((y0 + y + b) * Wd + x0 + x + a) * 4; r += px[o]; g += px[o + 1]; }
+        r /= 16 * 255; g /= 16 * 255;
+        if (r < 0.9) continue;
+        n4++; s4 += g; q4 += g * g;
+      }
+    }
+    const gMean = sw > 0 ? sg / sw : 0, m4 = s4 / Math.max(1, n4);
+    out.fireG = { gMean: +gMean.toFixed(3), gRef: +(0.68 * gMean).toFixed(3), gSdMip: +Math.sqrt(Math.max(0, q4 / Math.max(1, n4) - m4 * m4)).toFixed(3) };
+  }
+  return out;
+}
+// compile-time probe: a full bake on a fresh renderer (cold compile unless the GPU process cached the programs)
+async function compileTest() {
+  const cv = document.createElement('canvas'); cv.width = 8; cv.height = 8;
+  const r2 = new THREE.WebGLRenderer({ canvas: cv, antialias: false });
+  let ms = -1, err = null, bake = null; const t0 = performance.now();
+  try { const a2 = await texMod.buildAtlas(r2, { ramps }); ms = performance.now() - t0; bake = a2.bake; a2.texture.dispose(); a2.ramps.dispose(); }
+  catch (e) { err = String(e.message || e); ms = performance.now() - t0; }
+  r2.dispose();
+  return { ms, err, bake };
+}
+// per-program compile probe: compile one bake fragment shader (optionally edited: [[from, to], ...]) on a fresh
+// WebGL2 context and time it to LINK_STATUS. A unique comment defeats the GPU process's program cache.
+let probeN = 0;
+function progTest(name, edits = []) {
+  const S = texMod._BAKE_SOURCES;
+  if (!S) return { err: 'no _BAKE_SOURCES export' };
+  let fs = S[name];
+  for (const [a, b] of edits) fs = fs.split(a).join(b);
+  fs = fs.replace('precision highp float;', 'precision highp float; // probe ' + (++probeN) + ' ' + Date.now());
+  const cv = document.createElement('canvas'), gl = cv.getContext('webgl2');
+  const t0 = performance.now();
+  const mk = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); return o; };
+  const v = mk(gl.VERTEX_SHADER, S.VS), f = mk(gl.FRAGMENT_SHADER, fs), p = gl.createProgram();
+  gl.attachShader(p, v); gl.attachShader(p, f); gl.bindAttribLocation(p, 0, 'position'); gl.linkProgram(p);
+  const ok = gl.getProgramParameter(p, gl.LINK_STATUS), ms = performance.now() - t0;
+  const log = ok ? '' : gl.getShaderInfoLog(f) + gl.getProgramInfoLog(p);
+  gl.getExtension('WEBGL_lose_context')?.loseContext();
+  return { name, ms: Math.round(ms), ok, log: log.slice(0, 600) };
+}
+async function rebuildHash() {   // a second, independent bake (fresh renderer) for the determinism check
+  const cv = document.createElement('canvas'); cv.width = 8; cv.height = 8;
+  const r2 = new THREE.WebGLRenderer({ canvas: cv, antialias: false });
+  const a2 = await texMod.buildAtlas(r2, { ramps });
+  const h = fnv(a2.pixels), ms = a2.ms, bake = a2.bake || null;
+  a2.texture.dispose(); a2.ramps.dispose(); r2.dispose();
+  return { hash: h, ms, bake, same: h === fnv(atlas.pixels) };
+}
+
+// ------------------------------------------------------------------ harness API
+window.AV = {
+  atlas, stats, rebuildHash, compileTest, progTest, mockFrame, compareSheet,
+  atlasPNG: ({ channel = 'rgba', scale = 0.5 } = {}) => {
+    const full = texMod.atlasCanvas(atlas, { channel }), cv = document.createElement('canvas');
+    cv.width = Math.round(full.width * scale); cv.height = Math.round(full.height * scale);
+    const g = cv.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(full, 0, 0, cv.width, cv.height);
+    return cv.toDataURL('image/png');
+  },
+  sheetPNG: (o) => sheet(o).toDataURL('image/png'),
+  rampsPNG: () => rampsCanvas().toDataURL('image/png'),
+};
+
+// ------------------------------------------------------------------ interactive view
+const $ = (id) => document.getElementById(id);
+const CELLSETS = { explo: [...Array(32).keys()], fume: [...Array(32).keys()].map(i => i + 32), misc: [...Array(32).keys()].map(i => i + 64), all: [...Array(96).keys()] };
+function redraw() {
+  $('Tv').textContent = (+$('T').value).toFixed(2); $('Kv').textContent = (+$('K').value).toFixed(2); $('msv').textContent = $('ms').value;
+  const cv = sheet({ cells: CELLSETS[$('cells').value], mode: $('view').value, T: +$('T').value, heatK: +$('K').value, ramp: $('ramp').value, size: $('cells').value === 'all' ? 96 : 128 });
+  const sh = $('sheet'); sh.width = cv.width; sh.height = cv.height; sh.getContext('2d').drawImage(cv, 0, 0);
+  setCam(1, 'sc2'); drawMock(+$('ms').value);
+  const m = $('mock').getContext('2d'); m.imageSmoothingQuality = 'high'; m.drawImage(glCanvas, 0, 0, 525, 329);
+}
+for (const id of ['view', 'cells', 'ramp', 'T', 'K', 'ms']) $(id).addEventListener('input', redraw);
+const rc = rampsCanvas(), rce = $('ramps'); rce.width = rc.width; rce.height = rc.height; rce.getContext('2d').drawImage(rc, 0, 0);
+$('stat').textContent = `${TEX.split('/').pop()}: ${atlas.cols}x${atlas.rows} cells of ${atlas.cellPx} px, built in ${atlas.ms.toFixed(0)} ms${atlas.stub ? ' (stub)' : ''}`;
+redraw();
+window.__avReady = true;
+</script>
+<script>window.addEventListener('error', e => { window.__avError = String(e.message || e); });
+window.addEventListener('unhandledrejection', e => { window.__avError = String(e.reason && (e.reason.stack || e.reason.message) || e.reason); });</script>
+</body>
+</html>

@@ -1,0 +1,109 @@
+f1: white=12 newWhite=4
+f2: white=11 newWhite=3
+f3: white=11 newWhite=0
+f4: white=77 newWhite=38 centroid=(62,239) bbox=[53,235-73,244]
+f5: white=235 newWhite=106 centroid=(73,230) bbox=[62,223-81,237]
+f6: white=221 newWhite=4
+f7: white=212 newWhite=1
+f8: white=83 newWhite=10
+f9: white=29 newWhite=2
+f10: white=16 newWhite=3
+f11: white=15 newWhite=2
+f12: white=15 newWhite=6
+f13: white=9 newWhite=2
+f14: white=10 newWhite=4
+f15: white=10 newWhite=0
+f16: white=2957 newWhite=2951 centroid=(194,146) bbox=[161,90-273,193]
+f17: white=3106 newWhite=29
+f18: white=3017 newWhite=38 centroid=(249,126) bbox=[176,119-297,148]
+f19: white=2779 newWhite=23
+f20: white=2469 newWhite=53 centroid=(211,51) bbox=[176,28-330,175]
+f21: white=2051 newWhite=14
+f22: white=1484 newWhite=1
+f23: white=1345 newWhite=5
+f24: white=809 newWhite=7
+f25: white=552 newWhite=28
+f26: white=469 newWhite=92 centroid=(113,302) bbox=[106,297-118,308]
+f27: white=339 newWhite=0
+f28: white=223 newWhite=2
+f29: white=170 newWhite=0
+f30: white=126 newWhite=0
+f31: white=69 newWhite=0
+f32: white=4 newWhite=0
+f33: white=2 newWhite=0
+f34: white=2 newWhite=0
+f35: white=2 newWhite=0
+f36: white=1846 newWhite=1836 centroid=(236,220) bbox=[121,172-258,328]
+f37: white=2386 newWhite=112 centroid=(237,221) bbox=[177,169-262,252]
+f38: white=2574 newWhite=36 centroid=(240,213) bbox=[216,203-259,218]
+f39: white=2883 newWhite=59 centroid=(244,258) bbox=[225,217-264,267]
+f40: white=2903 newWhite=78 centroid=(237,230) bbox=[148,181-311,295]
+f41: white=2616 newWhite=8
+f42: white=2248 newWhite=1
+f43: white=1947 newWhite=2
+f44: white=995 newWhite=19
+f45: white=1057 newWhite=69 centroid=(218,226) bbox=[197,213-325,242]
+f46: white=862 newWhite=29
+f47: white=778 newWhite=28
+f48: white=377 newWhite=5
+f49: white=272 newWhite=2
+f50: white=148 newWhite=6
+f51: white=79 newWhite=1
+f52: white=28 newWhite=2
+f53: white=27 newWhite=4
+f54: white=1010 newWhite=995 centroid=(295,152) bbox=[272,108-357,216]
+f55: white=1559 newWhite=67 centroid=(294,122) bbox=[243,92-353,252]
+f56: white=1653 newWhite=156 centroid=(305,136) bbox=[205,72-357,324]
+f57: white=1727 newWhite=89 centroid=(293,182) bbox=[191,67-327,328]
+f58: white=1434 newWhite=28
+f59: white=1355 newWhite=44 centroid=(314,176) bbox=[237,142-359,269]
+f60: white=1222 newWhite=233 centroid=(316,69) bbox=[243,21-370,257]
+f61: white=1257 newWhite=70 centroid=(317,54) bbox=[260,15-373,257]
+f62: white=1152 newWhite=15
+f63: white=990 newWhite=3
+f64: white=602 newWhite=60 centroid=(298,206) bbox=[282,189-382,284]
+f65: white=449 newWhite=78 centroid=(297,193) bbox=[281,180-385,286]
+f66: white=396 newWhite=83 centroid=(322,208) bbox=[293,173-331,232]
+f67: white=1783 newWhite=1190 centroid=(324,223) bbox=[296,154-393,289]
+f68: white=2534 newWhite=395 centroid=(335,205) bbox=[300,152-397,291]
+f69: white=2960 newWhite=257 centroid=(330,233) bbox=[296,150-391,293]
+f70: white=2894 newWhite=56 centroid=(329,258) bbox=[296,192-391,269]
+f71: white=2732 newWhite=13
+f72: white=2161 newWhite=10
+f73: white=1697 newWhite=2
+f74: white=1434 newWhite=0
+f75: white=1131 newWhite=5
+f76: white=532 newWhite=5
+f77: white=344 newWhite=4
+f78: white=240 newWhite=2
+f79: white=158 newWhite=4
+f80: white=76 newWhite=5
+f81: white=69 newWhite=6
+f82: white=46 newWhite=6
+f83: white=44 newWhite=3
+f84: white=24 newWhite=11
+f85: white=13 newWhite=5
+f86: white=18 newWhite=5
+f87: white=14 newWhite=7
+f88: white=21 newWhite=8
+f89: white=18 newWhite=4
+f90: white=18 newWhite=0
+f91: white=17 newWhite=0
+f92: white=2 newWhite=0
+f93: white=4 newWhite=0
+f94: white=6 newWhite=0
+f95: white=676 newWhite=672 centroid=(285,56) bbox=[264,28-297,107]
+f96: white=1080 newWhite=110 centroid=(284,60) bbox=[260,25-300,112]
+f97: white=1193 newWhite=25
+f98: white=1013 newWhite=6
+f99: white=927 newWhite=5
+f100: white=622 newWhite=4
+f101: white=553 newWhite=2
+f102: white=444 newWhite=0
+f103: white=424 newWhite=0
+f104: white=252 newWhite=2
+f105: white=189 newWhite=0
+f106: white=150 newWhite=1
+f107: white=152 newWhite=1
+f108: white=38 newWhite=0
+f109: white=39 newWhite=0

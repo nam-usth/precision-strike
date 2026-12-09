@@ -1,0 +1,3176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>StarCraft 2 Precision Strike Simulator</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- Load OBJLoader from Three.js examples -->
+    <script>
+        // Patched OBJLoader from legacy code for compatibility
+        THREE.OBJLoader = function(manager) {
+            this.manager = (manager !== undefined) ? manager : THREE.DefaultLoadingManager;
+            this.materials = null;
+        };
+
+        THREE.OBJLoader.prototype = {
+            constructor: THREE.OBJLoader,
+            load: function(url, onLoad, onProgress, onError) {
+                var scope = this;
+                var loader = new THREE.FileLoader(scope.manager);
+                loader.setPath(this.path);
+                loader.load(url, function(text) {
+                    onLoad(scope.parse(text));
+                }, onProgress, onError);
+            },
+            setPath: function(value) {
+                this.path = value;
+                return this;
+            },
+            setMaterials: function(materials) {
+                this.materials = materials;
+                return this;
+            },
+            parse: function(text) {
+                // Simple placeholder parsing function
+                // In a real implementation, this would parse the OBJ format
+                console.log("Simulating OBJ parsing...");
+                
+                // Create a simple 3D model as a fallback
+                var group = new THREE.Group();
+                
+                if (text.includes("StrikeFighter")) {
+                    // Aircraft
+                    var body = new THREE.Mesh(
+                        new THREE.ConeGeometry(1.5, 8, 8),
+                        new THREE.MeshLambertMaterial({ color: 0x444444 })
+                    );
+                    group.add(body);
+                    
+                    // Wings
+                    var wings = new THREE.Mesh(
+                        new THREE.BoxGeometry(12, 0.5, 3),
+                        new THREE.MeshLambertMaterial({ color: 0x444444 })
+                    );
+                    wings.position.y = -1;
+                    group.add(wings);
+                    
+                    // Tail
+                    var tail = new THREE.Mesh(
+                        new THREE.BoxGeometry(3, 2, 0.5),
+                        new THREE.MeshLambertMaterial({ color: 0x444444 })
+                    );
+                    tail.position.set(-3, 0, 0);
+                    group.add(tail);
+                } else if (text.includes("Bomb")) {
+                    // Bomb
+                    var bomb = new THREE.Mesh(
+                        new THREE.CylinderGeometry(1, 1.5, 4, 8),
+                        new THREE.MeshLambertMaterial({ color: 0x333333 })
+                    );
+                    group.add(bomb);
+                    
+                    // Fins
+                    for (var i = 0; i < 4; i++) {
+                        var fin = new THREE.Mesh(
+                            new THREE.BoxGeometry(0.5, 1, 0.5),
+                            new THREE.MeshLambertMaterial({ color: 0x666666 })
+                        );
+                        var angle = (Math.PI / 2) * i;
+                        fin.position.set(
+                            Math.sin(angle) * 1.2,
+                            -1.5,
+                            Math.cos(angle) * 1.2
+                        );
+                        group.add(fin);
+                    }
+                }
+                
+                return group;
+            }
+        };
+    </script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            overflow: hidden;
+            font-family: Arial, sans-serif;
+            background-color: #1a202c;
+            color: white;
+            height: 100vh;
+        }
+
+        #game-container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+        }
+
+        .header {
+            position: absolute;
+            top: 20px;
+            left: 0;
+            right: 0;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 0 20px;
+            z-index: 100;
+        }
+
+        h1 {
+            font-size: 1.5rem;
+            font-weight: bold;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.7);
+        }
+
+        .controls {
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+        }
+
+        #score-display {
+            font-size: 1.25rem;
+            color: white;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.7);
+        }
+
+        /* Toggle switch for Show Paths */
+        .toggle {
+            display: inline-flex;
+            align-items: center;
+            cursor: pointer;
+            color: #cbd5e0;
+        }
+
+        .toggle input {
+            display: none;
+        }
+
+        .toggle-slider {
+            position: relative;
+            display: inline-block;
+            width: 36px;
+            height: 20px;
+            background-color: #4a5568;
+            border-radius: 10px;
+            margin-right: 8px;
+            transition: 0.4s;
+        }
+
+        .toggle-slider:before {
+            position: absolute;
+            content: "";
+            height: 16px;
+            width: 16px;
+            left: 2px;
+            bottom: 2px;
+            background-color: white;
+            border-radius: 50%;
+            transition: 0.4s;
+        }
+
+        .toggle input:checked + .toggle-slider {
+            background-color: #e53e3e;
+        }
+
+        .toggle input:checked + .toggle-slider:before {
+            transform: translateX(16px);
+        }
+
+        /* Bombing style panel */
+        #bombing-style {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            padding: 10px;
+            background-color: rgba(45, 55, 72, 0.8);
+            color: white;
+            border-radius: 5px;
+            z-index: 100;
+        }
+
+        #bombing-style h3 {
+            margin: 0 0 5px 0;
+            font-size: 1rem;
+        }
+
+        #bombing-style label {
+            display: block;
+            margin-bottom: 5px;
+            cursor: pointer;
+        }
+
+        #crosshair {
+            position: absolute;
+            width: 30px;
+            height: 30px;
+            border: 2px solid red;
+            border-radius: 50%;
+            pointer-events: none;
+            transform: translate(-50%, -50%);
+            z-index: 100;
+            display: none;
+        }
+
+        #crosshair::before, #crosshair::after {
+            content: '';
+            position: absolute;
+            background-color: red;
+        }
+
+        #crosshair::before {
+            width: 2px;
+            height: 20px;
+            left: 14px;
+            top: 5px;
+        }
+
+        #crosshair::after {
+            width: 20px;
+            height: 2px;
+            left: 5px;
+            top: 14px;
+        }
+
+        #info {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: white;
+            font-size: 16px;
+            text-align: center;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.7);
+            z-index: 100;
+        }
+
+        /* Start screen */
+        .start-screen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.7);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 1000;
+        }
+
+        .start-content {
+            background-color: #2d3748;
+            padding: 2rem;
+            border-radius: 0.5rem;
+            text-align: center;
+            max-width: 600px;
+        }
+
+        h2 {
+            font-size: 1.5rem;
+            margin-bottom: 1rem;
+        }
+
+        p {
+            color: #cbd5e0;
+            margin-bottom: 1.5rem;
+        }
+
+        button {
+            background-color: #e53e3e;
+            color: white;
+            font-weight: bold;
+            padding: 0.5rem 1rem;
+            border: none;
+            border-radius: 0.25rem;
+            cursor: pointer;
+            transition: background-color 0.2s;
+        }
+
+        button:hover {
+            background-color: #c53030;
+        }
+    </style>
+</head>
+<body>
+    <div id="game-container">
+        <div class="header">
+            <h1>StarCraft 2 Precision Strike</h1>
+            <div class="controls">
+                <label class="toggle">
+                    <input type="checkbox" id="show-paths" checked>
+                    <span class="toggle-slider"></span>
+                    Show Flight Paths
+                </label>
+                <label class="toggle">
+                    <input type="checkbox" id="enable-napalm" checked>
+                    <span class="toggle-slider"></span>
+                    Enable Napalm
+                </label>
+                <div id="score-display">Score: 0</div>
+            </div>
+        </div>
+        
+        <div id="bombing-style">
+            <h3>Bombing Style</h3>
+            <label><input type="radio" name="bomb-type" value="horizontal" checked> Horizontal Bombing</label>
+            <label><input type="radio" name="bomb-type" value="dive-level"> Dive-Level Bombing</label>
+            <label><input type="radio" name="bomb-type" value="dive-glide"> Dive-Glide Bombing</label>
+            <label><input type="radio" name="bomb-type" value="mixed"> Mixed (Random)</label>
+        </div>
+        
+        <div id="crosshair"></div>
+        <div id="info">Click anywhere on the ground to target an air strike.</div>
+        
+        <!-- Start Screen -->
+        <div id="start-screen" class="start-screen">
+            <div class="start-content">
+                <h2>Precision Strike Simulator</h2>
+                <p>Inspired by Matt Horner's ability in StarCraft 2 Co-op Missions!</p>
+                <p>Click anywhere on the ground to call in an air strike. Watch as planes follow a smooth curved trajectory and drop precision-guided bombs on your targets.</p>
+                <p>Models: Authentic StarCraft 2 Strike Fighter models!</p>
+                <button id="start-button">Start Bombing Run</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Wait for the DOM to be fully loaded
+        window.addEventListener('DOMContentLoaded', function() {
+            // Game constants
+            const GROUND_SIZE = 1000;
+            const BUILDING_COUNT = 15;
+            const TERRORIST_COUNT = 10;
+            
+            // Game state
+            let score = 0;
+            let targets = [];
+            let explosions = [];
+            let aircrafts = [];
+            let bombs = [];
+            let mousePosition = new THREE.Vector2();
+            let bombingType = 'horizontal'; // Default bombing style
+            let showPaths = true; // Path visibility toggle
+            let scorchMarks = [];
+            const MAX_SCORCH_MARKS = 20; // Limit to prevent performance issues
+            let enableNapalm = true;
+
+            // Model templates for 3D objects
+            let planeModel, bombModel;
+            
+            // Initialize scene
+            const scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x87CEEB); // Sky blue
+            
+            // Camera setup
+            const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 5000);
+            camera.position.set(0, 400, 400);
+            camera.lookAt(0, 0, 0);
+            
+            // Renderer setup
+            const renderer = new THREE.WebGLRenderer({ 
+                antialias: true,
+                logarithmicDepthBuffer: true  // Helps with z-fighting in general
+            });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.shadowMap.enabled = true;
+            // Set a small polygon offset to help with coplanar surfaces
+            renderer.setPixelRatio(window.devicePixelRatio);
+            document.getElementById('game-container').appendChild(renderer.domElement);
+            
+            // Lights
+            const ambientLight = new THREE.AmbientLight(0x404040);
+            scene.add(ambientLight);
+            
+            const directionalLight = new THREE.DirectionalLight(0xffffff, 1);
+            directionalLight.position.set(100, 300, 200);
+            directionalLight.castShadow = true;
+            directionalLight.shadow.camera.left = -500;
+            directionalLight.shadow.camera.right = 500;
+            directionalLight.shadow.camera.top = 500;
+            directionalLight.shadow.camera.bottom = -500;
+            directionalLight.shadow.camera.far = 1000;
+            scene.add(directionalLight);
+
+            // Add a point light for better 3D model rendering
+            const pointLight = new THREE.PointLight(0xFFFFFF, 0.8, 1000);
+            pointLight.position.set(0, 200, 0);
+            scene.add(pointLight);
+            
+            // ModelLoader class implementation
+            class ModelLoader {
+                constructor(scene) {
+                    this.scene = scene;
+                    this.modelPaths = {
+                        plane: 'assets/models/HH_StrikeFighter.obj',
+                        bomb: 'assets/models/HH_StrikeFighter_Bomb.obj'
+                    };
+                    
+                    // Define all texture paths for the plane
+                    this.texturePaths = {
+                        plane: {
+                            diffuse: 'assets/textures/HH_strikefighter_diff.png',
+                            emissive: 'assets/textures/HH_strikefighter_emis.png',
+                            normal: 'assets/textures/HH_strikefighter_norm.png',
+                            specular: 'assets/textures/HH_strikefighter_spec.png'
+                        },
+                        bomb: {
+                            diffuse: 'assets/textures/HH_StrikeFighter_Bomb.png',
+                        }
+                    };
+                }
+                
+                // Load all game models
+                loadModels() {
+                    console.log("Checking for OBJLoader...");
+                    
+                    // If OBJLoader or needed assets aren't available, use fallbacks
+                    if (!THREE.OBJLoader) {
+                        console.warn('THREE.OBJLoader not available, using fallback models');
+                        return Promise.resolve(this.getFallbackModels());
+                    }
+                    
+                    // Create Three.js loaders
+                    console.log("Creating loaders...");
+                    const objLoader = new THREE.OBJLoader();
+                    const textureLoader = new THREE.TextureLoader();
+                    
+                    console.log("Starting to load models...");
+                    
+                    // Load all models in parallel
+                    return Promise.all([
+                        // Load plane model and textures
+                        this.loadModelWithTextures(
+                            this.modelPaths.plane, 
+                            this.texturePaths.plane, 
+                            objLoader, 
+                            textureLoader
+                        ).then(model => {
+                            // Scale model
+                            model.scale.set(1.5, 1.5, 1.5);
+                            
+                            // Rotate model to fit our scene
+                            model.rotation.x = -Math.PI/4; 
+                            model.rotation.y = -Math.PI/4;
+                            model.rotation.z = Math.PI; 
+                            
+                            model.visible = false; // Hide until needed
+                            this.scene.add(model); // Add to scene temporarily
+                            return model;
+                        }).catch(error => {
+                            console.warn("Failed to load plane model:", error);
+                            return this.createFallbackPlane();
+                        }),
+                            
+                        // Load bomb model and texture
+                        this.loadModelWithTextures(
+                            this.modelPaths.bomb, 
+                            this.texturePaths.bomb, 
+                            objLoader, 
+                            textureLoader
+                        ).then(model => {
+                            // Scale bomb model
+                            model.scale.set(1.0, 1.0, 1.0);
+                            model.visible = false; // Hide until needed
+                            this.scene.add(model); // Add to scene temporarily
+                            return model;
+                        }).catch(error => {
+                            console.warn("Failed to load bomb model:", error);
+                            return this.createFallbackBomb();
+                        })
+                    ]).then(([planeModel, bombModel]) => {
+                        return {
+                            plane: planeModel,
+                            bomb: bombModel
+                        };
+                    }).catch(error => {
+                        console.error("Error loading models:", error);
+                        return this.getFallbackModels();
+                    });
+                }
+                
+                // Load a model with multiple textures
+                loadModelWithTextures(modelPath, texturePaths, objLoader, textureLoader) {
+                    return new Promise((resolve, reject) => {
+                        // First load all textures in parallel
+                        const texturePromises = [];
+                        const textures = {};
+                        
+                        // Load diffuse texture (base color) if specified
+                        if (texturePaths.diffuse) {
+                            const diffusePromise = new Promise((resolveTexture) => {
+                                textureLoader.load(
+                                    texturePaths.diffuse,
+                                    texture => {
+                                        textures.diffuse = texture;
+                                        resolveTexture();
+                                    },
+                                    xhr => console.log(`${texturePaths.diffuse}: ${(xhr.loaded / xhr.total) * 100}% loaded`),
+                                    error => {
+                                        console.error(`Error loading diffuse texture: ${error}`);
+                                        resolveTexture(); // Continue without texture if it fails
+                                    }
+                                );
+                            });
+                            texturePromises.push(diffusePromise);
+                        }
+                        
+                        // Load emissive texture if specified
+                        if (texturePaths.emissive) {
+                            const emissivePromise = new Promise((resolveTexture) => {
+                                textureLoader.load(
+                                    texturePaths.emissive,
+                                    texture => {
+                                        textures.emissive = texture;
+                                        resolveTexture();
+                                    },
+                                    xhr => console.log(`${texturePaths.emissive}: ${(xhr.loaded / xhr.total) * 100}% loaded`),
+                                    error => {
+                                        console.error(`Error loading emissive texture: ${error}`);
+                                        resolveTexture(); // Continue without texture
+                                    }
+                                );
+                            });
+                            texturePromises.push(emissivePromise);
+                        }
+                        
+                        // Load normal map texture if specified
+                        if (texturePaths.normal) {
+                            const normalPromise = new Promise((resolveTexture) => {
+                                textureLoader.load(
+                                    texturePaths.normal,
+                                    texture => {
+                                        textures.normal = texture;
+                                        resolveTexture();
+                                    },
+                                    xhr => console.log(`${texturePaths.normal}: ${(xhr.loaded / xhr.total) * 100}% loaded`),
+                                    error => {
+                                        console.error(`Error loading normal texture: ${error}`);
+                                        resolveTexture(); // Continue without texture
+                                    }
+                                );
+                            });
+                            texturePromises.push(normalPromise);
+                        }
+                        
+                        // Load specular texture if specified
+                        if (texturePaths.specular) {
+                            const specularPromise = new Promise((resolveTexture) => {
+                                textureLoader.load(
+                                    texturePaths.specular,
+                                    texture => {
+                                        textures.specular = texture;
+                                        resolveTexture();
+                                    },
+                                    xhr => console.log(`${texturePaths.specular}: ${(xhr.loaded / xhr.total) * 100}% loaded`),
+                                    error => {
+                                        console.error(`Error loading specular texture: ${error}`);
+                                        resolveTexture(); // Continue without texture
+                                    }
+                                );
+                            });
+                            texturePromises.push(specularPromise);
+                        }
+                        
+                        // After all textures are loaded (or failed), load the model
+                        Promise.all(texturePromises)
+                            .then(() => {
+                                // Now load the model
+                                objLoader.load(
+                                    modelPath,
+                                    // Model loaded successfully
+                                    (object) => {
+                                        // Apply textures to all meshes in the model
+                                        object.traverse((child) => {
+                                            if (child instanceof THREE.Mesh) {
+                                                // Create an advanced material with all available textures
+                                                let material;
+                                                
+                                                if (textures.normal || textures.specular) {
+                                                    // Use StandardMaterial for PBR rendering with normal/specular maps
+                                                    material = new THREE.MeshStandardMaterial({
+                                                        color: 0xFFFFFF
+                                                    });
+                                                    
+                                                    // Add physical properties for better rendering
+                                                    material.roughness = 0.7;
+                                                    material.metalness = 0.3;
+                                                } else {
+                                                    // Use PhongMaterial if we only have basic textures
+                                                    material = new THREE.MeshPhongMaterial({
+                                                        color: 0xFFFFFF,
+                                                        shininess: 30
+                                                    });
+                                                }
+                                                
+                                                // Apply diffuse (color) texture if available
+                                                if (textures.diffuse) {
+                                                    material.map = textures.diffuse;
+                                                }
+                                                
+                                                // Apply emissive (glow) texture if available
+                                                if (textures.emissive) {
+                                                    material.emissiveMap = textures.emissive;
+                                                    material.emissive = new THREE.Color(0xffffff);
+                                                    material.emissiveIntensity = 1.0;
+                                                }
+                                                
+                                                // Apply normal map (surface detail) if available
+                                                if (textures.normal) {
+                                                    material.normalMap = textures.normal;
+                                                    material.normalScale = new THREE.Vector2(1, 1);
+                                                }
+                                                
+                                                // Apply specular map (shininess) if available
+                                                if (textures.specular) {
+                                                    if (material instanceof THREE.MeshStandardMaterial) {
+                                                        material.metalnessMap = textures.specular;
+                                                        material.roughnessMap = textures.specular;
+                                                    } else {
+                                                        material.specularMap = textures.specular;
+                                                        material.specular = new THREE.Color(0x111111);
+                                                    }
+                                                }
+                                                
+                                                // Ensure proper lighting
+                                                material.needsUpdate = true;
+                                                
+                                                // Apply the new material to the mesh
+                                                child.material = material;
+                                            }
+                                        });
+                                        resolve(object);
+                                    },
+                                    // Loading progress
+                                    (xhr) => {
+                                        console.log(`${modelPath}: ${(xhr.loaded / xhr.total) * 100}% loaded`);
+                                    },
+                                    // Error loading model
+                                    (error) => {
+                                        console.error('Error loading model:', error);
+                                        reject(error);
+                                    }
+                                );
+                            })
+                            .catch(error => {
+                                console.error("Error loading textures:", error);
+                                // Try to load model with just diffuse texture as fallback
+                                this.loadModel(modelPath, texturePaths.diffuse, objLoader, textureLoader)
+                                    .then(model => resolve(model))
+                                    .catch(error => reject(error));
+                            });
+                    });
+                }
+                
+                // Fallback method to load model with just diffuse texture
+                loadModel(modelPath, texturePath, objLoader, textureLoader) {
+                    return new Promise((resolve, reject) => {
+                        // First load texture if a texture path is provided
+                        if (texturePath) {
+                            textureLoader.load(
+                                texturePath,
+                                // Texture loaded successfully
+                                (texture) => {
+                                    // Then load the model
+                                    objLoader.load(
+                                        modelPath,
+                                        // Model loaded successfully
+                                        (object) => {
+                                            // Apply texture to all meshes in the model
+                                            object.traverse((child) => {
+                                                if (child instanceof THREE.Mesh) {
+                                                    // Create a basic material with the texture
+                                                    child.material = new THREE.MeshPhongMaterial({
+                                                        map: texture,
+                                                        color: 0xFFFFFF
+                                                    });
+                                                    child.material.needsUpdate = true;
+                                                }
+                                            });
+                                            resolve(object);
+                                        },
+                                        // Loading progress
+                                        (xhr) => {
+                                            console.log(`${modelPath}: ${(xhr.loaded / xhr.total) * 100}% loaded`);
+                                        },
+                                        // Error loading model
+                                        (error) => {
+                                            console.error('Error loading model:', error);
+                                            reject(error);
+                                        }
+                                    );
+                                },
+                                // Texture loading progress
+                                (xhr) => {
+                                    console.log(`${texturePath}: ${(xhr.loaded / xhr.total) * 100}% loaded`);
+                                },
+                                // Error loading texture
+                                (error) => {
+                                    console.error('Error loading texture:', error);
+                                    // Still try to load the model without texture
+                                    objLoader.load(
+                                        modelPath,
+                                        (object) => resolve(object),
+                                        (xhr) => console.log(`${modelPath}: ${(xhr.loaded / xhr.total) * 100}% loaded`),
+                                        (error) => reject(error)
+                                    );
+                                }
+                            );
+                        } else {
+                            // Load just the model without texture
+                            objLoader.load(
+                                modelPath,
+                                (object) => resolve(object),
+                                (xhr) => console.log(`${modelPath}: ${(xhr.loaded / xhr.total) * 100}% loaded`),
+                                (error) => reject(error)
+                            );
+                        }
+                    });
+                }
+                
+                // Create a fallback plane model if needed
+                createFallbackPlane() {
+                    console.log("Creating fallback plane model");
+                    const group = new THREE.Group();
+                    
+                    // Create body
+                    const bodyGeometry = new THREE.ConeGeometry(1.5, 8, 8);
+                    const bodyMaterial = new THREE.MeshLambertMaterial({ color: 0x444444 });
+                    const body = new THREE.Mesh(bodyGeometry, bodyMaterial);
+                    group.add(body);
+                    
+                    // Add wings
+                    const wingGeometry = new THREE.BoxGeometry(12, 0.5, 3);
+                    const wingMaterial = new THREE.MeshLambertMaterial({ color: 0x444444 });
+                    const wings = new THREE.Mesh(wingGeometry, wingMaterial);
+                    wings.position.y = -1;
+                    group.add(wings);
+                    
+                    // Add tail
+                    const tailGeometry = new THREE.BoxGeometry(3, 2, 0.5);
+                    const tailMaterial = new THREE.MeshLambertMaterial({ color: 0x444444 });
+                    const tail = new THREE.Mesh(tailGeometry, tailMaterial);
+                    tail.position.set(-3, 0, 0);
+                    group.add(tail);
+                    
+                    return group;
+                }
+                
+                // Create a fallback bomb model if needed
+                createFallbackBomb() {
+                    console.log("Creating fallback bomb model");
+                    const group = new THREE.Group();
+                    
+                    // Create bomb body
+                    const bombGeometry = new THREE.CylinderGeometry(1, 1.5, 4, 8);
+                    const bombMaterial = new THREE.MeshLambertMaterial({ color: 0x333333 });
+                    const bomb = new THREE.Mesh(bombGeometry, bombMaterial);
+                    group.add(bomb);
+                    
+                    // Add fins
+                    for (let i = 0; i < 4; i++) {
+                        const finGeometry = new THREE.BoxGeometry(0.5, 1, 0.5);
+                        const finMaterial = new THREE.MeshLambertMaterial({ color: 0x666666 });
+                        const fin = new THREE.Mesh(finGeometry, finMaterial);
+                        const angle = (Math.PI / 2) * i;
+                        fin.position.set(
+                            Math.sin(angle) * 1.2,
+                            -1.5,
+                            Math.cos(angle) * 1.2
+                        );
+                        group.add(fin);
+                    }
+                    
+                    return group;
+                }
+                
+                // Create fallback models if 3D models can't be loaded
+                getFallbackModels() {
+                    console.log("Getting complete set of fallback models");
+                    return {
+                        plane: this.createFallbackPlane(),
+                        bomb: this.createFallbackBomb()
+                    };
+                }
+            }
+            
+            // Modified loadModels function that uses the new ModelLoader
+            function loadModels() {
+                const modelLoader = new ModelLoader(scene);
+                return modelLoader.loadModels()
+                    .then(models => {
+                        console.log("Models loaded successfully:", models);
+                        planeModel = models.plane;
+                        bombModel = models.bomb;
+                        return models;
+                    })
+                    .catch(error => {
+                        console.error("Error in loadModels:", error);
+                        return { 
+                            plane: modelLoader.createFallbackPlane(),
+                            bomb: modelLoader.createFallbackBomb()
+                        };
+                    });
+            }
+
+            // Get the start screen element
+            const startScreen = document.getElementById('start-screen');
+            
+            // Get the start button
+            const startButton = document.getElementById('start-button');
+            
+            // Add click event listener to the start button
+            startButton.addEventListener('click', function() {
+                // Hide the start screen when the button is clicked
+                startScreen.style.display = 'none';
+            });
+
+            // Set up show paths toggle functionality
+            const showPathsToggle = document.getElementById('show-paths');
+            
+            // Initialize with the current state of the checkbox
+            showPaths = showPathsToggle.checked;
+            
+            showPathsToggle.addEventListener('change', function() {
+                // Update the global showPaths variable
+                showPaths = this.checked;
+                
+                // Update existing aircraft paths visibility
+                aircrafts.forEach(aircraft => {
+                    // If pathLine exists
+                    if (aircraft.pathLine) {
+                        aircraft.pathLine.visible = showPaths;
+                    }
+                    
+                    // Toggle visibility of path markers
+                    if (aircraft.pathMarkers) {
+                        aircraft.pathMarkers.forEach(marker => {
+                            if (marker) marker.visible = showPaths;
+                        });
+                    }
+                });
+            });
+
+            // Set up enable napalm toggle functionality
+            const enableNapalmToggle = document.getElementById('enable-napalm');
+            enableNapalm = enableNapalmToggle.checked;
+
+            enableNapalmToggle.addEventListener('change', function() {
+                enableNapalm = this.checked;
+                // If disabled, clear active effects
+                if (!enableNapalm) {
+                    clearAllNapalmEffects();
+                }
+            });
+            
+            // Set up bombing type radio buttons
+            const bombTypeRadios = document.getElementsByName('bomb-type');
+            bombTypeRadios.forEach(radio => {
+                radio.addEventListener('change', function() {
+                    bombingType = this.value;
+                });
+            });
+            
+            // Initialize game
+            loadModels()
+                .then(() => {
+                    createTargets();
+                    document.addEventListener('mousemove', onMouseMove, false);
+                    document.addEventListener('mousedown', onMouseClick, false);
+                    window.addEventListener('resize', onWindowResize, false);
+                    animate();
+                    
+                    console.log("Game initialized successfully!");
+                })
+                .catch(error => {
+                    console.error("Error initializing game:", error);
+                });
+
+            // Transparent objects sorting helper
+            function setupTransparentObjectsSorting() {
+                // This is a very effective way to handle transparent objects rendering
+                renderer.sortObjects = true;  // Enable built-in sorting
+                
+                // For critical transparent elements that still have issues,
+                // we can manually assign render order based on distance to camera
+                function updateRenderOrder() {
+                    // Get all explosions currently active
+                    const transparentObjects = [];
+                    
+                    // Add all explosion shockwaves
+                    explosions.forEach(explosion => {
+                        if (explosion.shockwave) {
+                            transparentObjects.push(explosion.shockwave);
+                        }
+                    });
+                    
+                    // Sort by distance to camera (farthest first)
+                    transparentObjects.sort((a, b) => {
+                        const distA = camera.position.distanceTo(a.position);
+                        const distB = camera.position.distanceTo(b.position);
+                        return distB - distA;
+                    });
+                    
+                    // Assign render order (farthest first)
+                    transparentObjects.forEach((obj, index) => {
+                        obj.renderOrder = index;
+                    });
+                }
+                
+                // Add to animation loop
+                // Call updateRenderOrder() in your animation loop before rendering
+                // For example, add this line right before renderer.render():
+                // updateRenderOrder();
+                
+                return updateRenderOrder;
+            }
+
+            // Initialize the sorting helper 
+            const updateRenderOrder = setupTransparentObjectsSorting();
+            
+            // Ground
+            const groundGeometry = new THREE.PlaneGeometry(GROUND_SIZE, GROUND_SIZE);
+            const groundMaterial = new THREE.MeshLambertMaterial({ 
+                color: 0x555555,
+                side: THREE.DoubleSide
+            });
+            const ground = new THREE.Mesh(groundGeometry, groundMaterial);
+            ground.rotation.x = -Math.PI / 2;
+            ground.receiveShadow = true;
+            scene.add(ground);
+            
+            // Grid
+            const gridHelper = new THREE.GridHelper(GROUND_SIZE, 20, 0x000000, 0x000000);
+            gridHelper.position.y = 0.1;
+            scene.add(gridHelper);
+            
+            // Target class (buildings and terrorists)
+            class Target {
+                constructor(isStatic, position) {
+                    this.isStatic = isStatic;
+                    this.hp = isStatic ? 100 : 50;
+                    this.maxHp = this.hp;
+                    this.alive = true;
+                    this.speed = isStatic ? 0 : 0.5 + Math.random() * 0.5;
+                    this.direction = new THREE.Vector2(Math.random() - 0.5, Math.random() - 0.5).normalize();
+                    this.position = position.clone();
+                    
+                    // Create mesh
+                    if (isStatic) {
+                        // Building
+                        const height = 20 + Math.random() * 80;
+                        const geometry = new THREE.BoxGeometry(20 + Math.random() * 10, height, 20 + Math.random() * 10);
+                        const material = new THREE.MeshLambertMaterial({ color: 0x808080 });
+                        this.mesh = new THREE.Mesh(geometry, material);
+                        this.mesh.position.copy(position);
+                        this.mesh.position.y = height / 2;
+                    } else {
+                        // Terrorist
+                        const geometry = new THREE.CylinderGeometry(3, 3, 10, 8);
+                        const material = new THREE.MeshLambertMaterial({ color: 0xFF0000 });
+                        this.mesh = new THREE.Mesh(geometry, material);
+                        this.mesh.position.copy(position);
+                        this.mesh.position.y = 5;
+                    }
+                    
+                    this.mesh.castShadow = true;
+                    this.mesh.receiveShadow = true;
+                    scene.add(this.mesh);
+                    
+                    // [OLD] Health bar
+                    // const healthBarGeometry = new THREE.BoxGeometry(12, 1, 3);
+                    // const healthBarBaseMaterial = new THREE.MeshBasicMaterial({ 
+                    //     color: 0x333333,
+                    //     depthWrite: true  // Enable depth writing for base
+                    // });
+                    // this.healthBar = new THREE.Mesh(healthBarGeometry, healthBarBaseMaterial);
+                    // this.healthBar.position.y = this.isStatic ? this.mesh.geometry.parameters.height + 5 : 15;
+                    // this.mesh.add(this.healthBar);
+                    
+                    // // Health indicator
+                    // const healthIndicatorGeometry = new THREE.BoxGeometry(11.8, 0.8, 2.8);
+                    // const healthIndicatorMaterial = new THREE.MeshBasicMaterial({ 
+                    //     color: 0x00FF00,
+                    //     depthTest: true,
+                    //     polygonOffset: true,
+                    //     polygonOffsetFactor: -1,  // Move forward in Z-buffer
+                    //     polygonOffsetUnits: -1
+                    // });
+                    // this.healthIndicator = new THREE.Mesh(healthIndicatorGeometry, healthIndicatorMaterial);
+                    // // Move the indicator slightly forward to prevent Z-fighting
+                    // this.healthIndicator.position.z = 0.2;
+                    // this.healthBar.add(this.healthIndicator);
+
+                    // [NEW] SIMPLIFIED HEALTH BAR
+                    // Create a separate object for the health bar that won't rotate with the mesh
+                    const healthBarGeometry = new THREE.PlaneGeometry(12, 1.5);
+                    
+                    // Create the colored material that will change based on health
+                    this.healthBarMaterial = new THREE.MeshBasicMaterial({ 
+                        color: 0x00FF00,  // Start with green
+                        side: THREE.DoubleSide,
+                        depthTest: true,
+                        transparent: true,
+                        opacity: 0.8
+                    });
+                    
+                    this.healthBar = new THREE.Mesh(healthBarGeometry, this.healthBarMaterial);
+                    
+                    // Add health bar directly to the scene for independence from mesh rotation
+                    scene.add(this.healthBar);
+                    
+                    // Set a fixed render order to avoid z-fighting
+                    this.healthBar.renderOrder = 2000;
+                    
+                    // Position the health bar above the object
+                    const barHeight = this.isStatic ? this.mesh.geometry.parameters.height + 5 : 15;
+                    this.healthBar.position.set(
+                        this.mesh.position.x,
+                        this.mesh.position.y + barHeight,
+                        this.mesh.position.z
+                    );
+                }
+                
+                update() {
+                    // Safety check - make sure we don't operate on removed objects
+                    if (!this.alive) {
+                        return;
+                    }
+                    
+                    // Move terrorists
+                    if (!this.isStatic) {
+                        // Simple random movement with direction changes
+                        if (Math.random() < 0.01) {
+                            this.direction = new THREE.Vector2(Math.random() - 0.5, Math.random() - 0.5).normalize();
+                        }
+                        
+                        const newX = this.mesh.position.x + this.direction.x * this.speed;
+                        const newZ = this.mesh.position.z + this.direction.y * this.speed;
+                        
+                        // Keep within bounds
+                        if (Math.abs(newX) < GROUND_SIZE / 2 - 10) {
+                            this.mesh.position.x = newX;
+                            this.position.x = newX;
+                        } else {
+                            this.direction.x *= -1;
+                        }
+                        
+                        if (Math.abs(newZ) < GROUND_SIZE / 2 - 10) {
+                            this.mesh.position.z = newZ;
+                            this.position.z = newZ;
+                        } else {
+                            this.direction.y *= -1;
+                        }
+                        
+                        // Face movement direction
+                        if (this.direction.length() > 0) {
+                            const angle = Math.atan2(this.direction.y, this.direction.x);
+                            this.mesh.rotation.y = -angle;
+                        }
+
+                        // Update health bar position to follow the mesh
+                        const barHeight = 15; // Height above terrorist
+                        this.healthBar.position.set(
+                            this.mesh.position.x,
+                            this.mesh.position.y + barHeight,
+                            this.mesh.position.z
+                        );
+                    }
+                    
+                    // BILLBOARD EFFECT: Make health bar always face the camera
+                    if (camera) {
+                        this.healthBar.lookAt(camera.position);
+                    }
+
+                    // Update health bar
+                    const healthPercent = this.hp / this.maxHp;
+                    
+                    try {
+                        // Scale the health bar to show health level - with error handling
+                        if (this.healthBar && this.healthBar.scale) {
+                            this.healthBar.scale.x = Math.max(0.01, healthPercent);
+                        }
+                        
+                        // Change color based on health - with error handling
+                        if (this.healthBarMaterial) {
+                            if (healthPercent > 0.6) {
+                                this.healthBarMaterial.color.setRGB(0, 1, 0); // Green
+                            } else if (healthPercent > 0.3) {
+                                this.healthBarMaterial.color.setRGB(1, 1, 0); // Yellow
+                            } else {
+                                this.healthBarMaterial.color.setRGB(1, 0, 0); // Red
+                            }
+                        }
+                    } catch (e) {
+                        console.warn("Error updating health bar:", e);
+                        this.hasHealthBar = false;
+                    }
+                }
+                
+                takeDamage(damage) {
+                    if (!this.alive) return false;
+                    
+                    this.hp -= damage;
+                    
+                    if (this.hp <= 0) {
+                        this.hp = 0;
+                        this.alive = false;
+                        
+                        // Hide health bar
+                        this.healthBar.visible = false;
+                        
+                        // Add score
+                        updateScore(10);
+                        
+                        // Make it fall over if building
+                        if (this.isStatic) {
+                            // Randomly fall in a direction
+                            const fallDirection = new THREE.Vector3(Math.random() - 0.5, 0, Math.random() - 0.5).normalize();
+                            this.fallDirection = fallDirection;
+                            this.fallSpeed = 0;
+                            this.fallRotationAxis = new THREE.Vector3(fallDirection.z, 0, -fallDirection.x).normalize();
+                        } else {
+                            // Just make it disappear after a short delay
+                            setTimeout(() => {
+                                scene.remove(this.mesh);
+                            }, 1000);
+                        }
+                        
+                        return true; // Target was killed
+                    }
+                    
+                    return false; // Target still alive
+                }
+            }
+            
+            // Aircraft class with improved flight paths and visualization
+            class Aircraft {
+                constructor(targetPosition) {
+                    this.targetPosition = targetPosition.clone();
+                    this.hasBombed = false;
+                    
+                    // Determine bombing type
+                    if (bombingType === 'mixed') {
+                        // For mixed, randomly select among all three techniques
+                        const techniques = ['horizontal', 'dive-level', 'dive-glide'];
+                        const randomIndex = Math.floor(Math.random() * 3);
+                        this.bombingTechnique = techniques[randomIndex];
+                        this.isDiving = this.bombingTechnique !== 'horizontal';
+                    } else {
+                        this.bombingTechnique = bombingType;
+                        this.isDiving = (bombingType === 'dive-level' || bombingType === 'dive-glide');
+                    }
+                    
+                    // Set speed based on bombing type
+                    this.speed = this.isDiving ? 3 : 2.5;
+                    
+                    // Calculate start position at edge of map
+                    const angle = Math.random() * Math.PI * 2;
+                    const radius = GROUND_SIZE / 1.5;
+                    const startX = Math.cos(angle) * radius;
+                    const startZ = Math.sin(angle) * radius;
+                    
+                    // Set flight height based on bombing type - higher for dive bombing
+                    const flightHeight = this.isDiving ? 
+                        (this.bombingTechnique === 'dive-glide' ? 180 : 150) : 100;
+                    const startPosition = new THREE.Vector3(startX, flightHeight, startZ);
+                    
+                    // Calculate direction toward target
+                    this.direction = new THREE.Vector3(
+                        targetPosition.x - startX,
+                        0,
+                        targetPosition.z - startZ
+                    ).normalize();
+                    
+                    // Create aircraft model (using loaded model if available)
+                    if (planeModel) {
+                        // Use loaded model
+                        console.log("Using loaded plane model:", planeModel);
+                        this.mesh = planeModel.clone();
+                        console.log("Cloned mesh:", this.mesh);
+                        this.mesh.visible = true;
+                        
+                        // Debug check if the model has meshes/geometry
+                        let hasMeshes = false;
+                        this.mesh.traverse(child => {
+                            if (child instanceof THREE.Mesh) {
+                                hasMeshes = true;
+                                console.log("Found mesh in model:", child);
+                                // Force materials to be visible
+                                if (child.material) {
+                                    child.material.needsUpdate = true;
+                                    child.material.visible = true;
+                                }
+                            }
+                        });
+                        console.log("Model has meshes:", hasMeshes);
+                        
+                        // Scale model appropriately
+                        this.mesh.scale.set(1.5, 1.5, 1.5);
+                        
+                        // Different aircraft for different bombing types
+                        if (this.isDiving) {
+                            // Dive bombers are more agile
+                            this.mesh.scale.set(1.2, 1.2, 1.2); // Slightly smaller
+                            // Add engine glow for dive bombers
+                            this.addEngineGlow(0xff3300);
+                        } else {
+                            // Add blue engine glow for standard bombers
+                            this.addEngineGlow(0x3366ff); // Blue glow
+                        }
+                    } else {
+                        // Create fallback model
+                        const geometry = new THREE.ConeGeometry(3, 15, 4);
+                        const material = new THREE.MeshLambertMaterial({ color: 0x333333 });
+                        this.mesh = new THREE.Mesh(geometry, material);
+                        
+                        // Add wings
+                        const wingGeometry = new THREE.BoxGeometry(20, 1, 5);
+                        const wingMaterial = new THREE.MeshLambertMaterial({ color: 0x333333 });
+                        const wings = new THREE.Mesh(wingGeometry, wingMaterial);
+                        this.mesh.add(wings);
+                    }
+                    
+                    this.mesh.position.copy(startPosition);
+                    
+                    // Rotate to face target
+                    this.mesh.lookAt(new THREE.Vector3(
+                        startX + this.direction.x,
+                        flightHeight,
+                        startZ + this.direction.z
+                    ));
+                    this.mesh.rotateX(Math.PI / 2);
+                    
+                    scene.add(this.mesh);
+                    
+                    // Create path points based on bombing type
+                    this.createFlightPath();
+                    
+                    // Add trail effect
+                    this.setupTrail();
+                    
+                    // Only visualize flight path if showPaths is true
+                    if (showPaths) {
+                        this.visualizeFlightPath();
+                    } else {
+                        // Initialize empty arrays to avoid errors in other methods
+                        this.pathLine = null;
+                        this.pathMarkers = [];
+                    }
+                    
+                    // Current position in flight path
+                    this.currentPoint = 0;
+                    this.progress = 0;
+                }
+
+                // Add engine glow helper method to Aircraft class:
+                addEngineGlow(color) {
+                    // Create a point light for engine glow
+                    const engineLight = new THREE.PointLight(color, 2, 20);
+                    engineLight.position.set(-2, 0, 0); // Positioned at the back of the aircraft
+                    this.mesh.add(engineLight);
+                    
+                    // Add an actual glowing mesh for visual effect
+                    const glowGeometry = new THREE.SphereGeometry(1.5, 8, 8);
+                    const glowMaterial = new THREE.MeshBasicMaterial({
+                        color: color,
+                        transparent: true,
+                        opacity: 0.6
+                    });
+                    const glowMesh = new THREE.Mesh(glowGeometry, glowMaterial);
+                    glowMesh.position.set(-2, 0, 0);
+                    this.mesh.add(glowMesh);
+                }
+
+                createFlightPath() {
+                    this.pathPoints = [];
+                    const startPos = this.mesh.position.clone();
+                    
+                    if (this.isDiving) {
+                        if (this.bombingTechnique === 'dive-glide') {
+                            // DIVE-GLIDE MANEUVER (continuous dive through bombing)
+                            // ==================================================
+                            
+                            // STEP 1: Calculate parameters for dive-glide bombing
+                            const TARGET_POINT = this.targetPosition.clone();
+
+                            // Calculate total flight distance for scaling
+                            const totalDistance = startPos.distanceTo(TARGET_POINT);
+
+                            // Calculate dive and recovery parameters
+                            const DIVE_START_HEIGHT = 180; // Starting high altitude
+                            const BOMB_RELEASE_HEIGHT = 60; // Release height during dive
+                            const RECOVERY_HEIGHT = 25; // Recovery altitude
+                            const BOMB_GRAVITY = 0.12; // Enhanced gravity for accurate bombing
+
+                            // Dive start point - start of steep dive
+                            const diveStartPoint = new THREE.Vector3(
+                                TARGET_POINT.x - this.direction.x * (totalDistance * 0.3),
+                                DIVE_START_HEIGHT,
+                                TARGET_POINT.z - this.direction.z * (totalDistance * 0.3)
+                            );
+
+                            // Bomb release point - on the dive path, aimed at target
+                            // Calculate 30-degree dive angle as noted in the diagram
+                            const diveAngle = Math.PI / 6; // 30 degrees dive angle
+                            const horizontalOffsetAtRelease = Math.tan(diveAngle) * BOMB_RELEASE_HEIGHT;
+
+                            // Position bomb release point at the calculated dive angle
+                            const bombReleasePoint = new THREE.Vector3(
+                                TARGET_POINT.x - this.direction.x * horizontalOffsetAtRelease,
+                                BOMB_RELEASE_HEIGHT,
+                                TARGET_POINT.z - this.direction.z * horizontalOffsetAtRelease
+                            );
+
+                            // Recovery start point - below release point
+                            const recoveryStartPoint = new THREE.Vector3(
+                                TARGET_POINT.x, // Directly over target
+                                RECOVERY_HEIGHT,
+                                TARGET_POINT.z
+                            );
+
+                            // Exit point
+                            const exitPoint = new THREE.Vector3(
+                                TARGET_POINT.x + this.direction.x * (totalDistance * 0.4),
+                                startPos.y - 20, // Exit slightly lower than entry
+                                TARGET_POINT.z + this.direction.z * (totalDistance * 0.4)
+                            );
+
+                            // STEP 2: Create smooth approach and dive curve
+
+                            // IMPORTANT: Initialize the path points array with the start position
+                            // This ensures the aircraft begins at the actual starting position
+                            this.pathPoints = [startPos.clone()];
+
+                            // Approach control points for smooth entry into dive
+                            const ap1 = new THREE.Vector3(
+                                startPos.x + this.direction.x * (totalDistance * 0.15),
+                                startPos.y + 10, // Slight initial climb
+                                startPos.z + this.direction.z * (totalDistance * 0.15)
+                            );
+
+                            const ap2 = new THREE.Vector3(
+                                startPos.x + this.direction.x * (totalDistance * 0.25),
+                                DIVE_START_HEIGHT + 5, // Maintain altitude with slight variance
+                                startPos.z + this.direction.z * (totalDistance * 0.25)
+                            );
+
+                            const ap3 = new THREE.Vector3(
+                                diveStartPoint.x - this.direction.x * 20,
+                                DIVE_START_HEIGHT,
+                                diveStartPoint.z - this.direction.z * 20
+                            );
+
+                            // Dive control points
+                            const dp1 = new THREE.Vector3(
+                                diveStartPoint.x + this.direction.x * (totalDistance * 0.05),
+                                diveStartPoint.y - 15, // Begin descent
+                                diveStartPoint.z + this.direction.z * (totalDistance * 0.05)
+                            );
+
+                            const dp2 = new THREE.Vector3(
+                                bombReleasePoint.x - this.direction.x * (totalDistance * 0.1),
+                                bombReleasePoint.y + 40, // Create smooth curve to release
+                                bombReleasePoint.z - this.direction.z * (totalDistance * 0.1)
+                            );
+
+                            // Generate approach curve using cubic Bezier (4 control points)
+                            // We already added the starting point to this.pathPoints, so we use a modified approach
+                            const approachSegments = 12;
+                            for (let i = 1; i <= approachSegments; i++) {
+                                const t = i / approachSegments;
+                                
+                                // Cubic Bezier formula
+                                const u = 1 - t;
+                                const tt = t * t;
+                                const uu = u * u;
+                                const uuu = uu * u;
+                                const ttt = tt * t;
+                                
+                                const point = new THREE.Vector3(
+                                    uuu * startPos.x + 3 * uu * t * ap1.x + 3 * u * tt * ap2.x + ttt * diveStartPoint.x,
+                                    uuu * startPos.y + 3 * uu * t * ap1.y + 3 * u * tt * ap2.y + ttt * diveStartPoint.y,
+                                    uuu * startPos.z + 3 * uu * t * ap1.z + 3 * u * tt * ap2.z + ttt * diveStartPoint.z
+                                );
+                                
+                                this.pathPoints.push(point);
+                            }
+
+                            // Generate dive curve using cubic Bezier (4 control points)
+                            const diveSegments = 15;
+                            for (let i = 1; i <= diveSegments; i++) {
+                                const t = i / diveSegments;
+                                
+                                // Cubic Bezier formula
+                                const u = 1 - t;
+                                const tt = t * t;
+                                const uu = u * u;
+                                const uuu = uu * u;
+                                const ttt = tt * t;
+                                
+                                const point = new THREE.Vector3(
+                                    uuu * diveStartPoint.x + 3 * uu * t * dp1.x + 3 * u * tt * dp2.x + ttt * bombReleasePoint.x,
+                                    uuu * diveStartPoint.y + 3 * uu * t * dp1.y + 3 * u * tt * dp2.y + ttt * bombReleasePoint.y,
+                                    uuu * diveStartPoint.z + 3 * uu * t * dp1.z + 3 * u * tt * dp2.z + ttt * bombReleasePoint.z
+                                );
+                                
+                                this.pathPoints.push(point);
+                            }
+
+                            // STEP 3: Create recovery curve after bomb release
+
+                            // Recovery control points
+                            const rp1 = new THREE.Vector3(
+                                bombReleasePoint.x + this.direction.x * 30,
+                                bombReleasePoint.y - 15, // Continue slight descent
+                                bombReleasePoint.z + this.direction.z * 30
+                            );
+
+                            const rp2 = new THREE.Vector3(
+                                TARGET_POINT.x + this.direction.x * 40, // Past target
+                                recoveryStartPoint.y + 10, // Begin recovery climb
+                                TARGET_POINT.z + this.direction.z * 40
+                            );
+
+                            const rp3 = new THREE.Vector3(
+                                TARGET_POINT.x + this.direction.x * 80,
+                                recoveryStartPoint.y + 40, // Continue climbing
+                                TARGET_POINT.z + this.direction.z * 80
+                            );
+
+                            // Generate recovery curve using cubic Bezier (4 control points)
+                            const recoverySegments = 15;
+                            for (let i = 1; i <= recoverySegments; i++) {
+                                const t = i / recoverySegments;
+                                
+                                // Cubic Bezier formula
+                                const u = 1 - t;
+                                const tt = t * t;
+                                const uu = u * u;
+                                const uuu = uu * u;
+                                const ttt = tt * t;
+                                
+                                const point = new THREE.Vector3(
+                                    uuu * bombReleasePoint.x + 3 * uu * t * rp1.x + 3 * u * tt * rp2.x + ttt * exitPoint.x,
+                                    uuu * bombReleasePoint.y + 3 * uu * t * rp1.y + 3 * u * tt * rp2.y + ttt * exitPoint.y,
+                                    uuu * bombReleasePoint.z + 3 * uu * t * rp1.z + 3 * u * tt * rp2.z + ttt * exitPoint.z
+                                );
+                                
+                                this.pathPoints.push(point);
+                            }
+
+                            // STEP 4: Store important points for visualization
+                            this.divePoints = {
+                                diveStart: diveStartPoint.clone(),
+                                bombRelease: bombReleasePoint.clone(),
+                                recoveryStart: recoveryStartPoint.clone(),
+                                exit: exitPoint.clone()
+                            };
+
+                            // Find bomb release point index - this should match where we added it during curve generation
+                            let minDistance = Infinity;
+                            let releasePointIndex = 0;
+
+                            for (let i = 0; i < this.pathPoints.length; i++) {
+                                const dist = this.pathPoints[i].distanceTo(bombReleasePoint);
+                                if (dist < minDistance) {
+                                    minDistance = dist;
+                                    releasePointIndex = i;
+                                }
+                            }
+
+                            this.bombReleasePoint = releasePointIndex;
+                            this.releasePosition = bombReleasePoint.clone();
+                            
+                        } else {
+                            // DIVE-LEVEL MANEUVER (horizontal level segment for bombing)
+                            // ==================================================
+                            
+                            // STEP 1: Calculate key physics parameters
+                            const BOMB_GRAVITY = 0.12;
+                            const HORIZONTAL_RELEASE_HEIGHT = 50;
+                            const TARGET_POINT = this.targetPosition.clone();
+                            
+                            // Calculate time for bomb to fall from release height
+                            const timeToFall = Math.sqrt(2 * HORIZONTAL_RELEASE_HEIGHT / BOMB_GRAVITY);
+                            
+                            // Calculate aircraft speed during horizontal segment
+                            const AIRCRAFT_HORIZONTAL_SPEED = 2.0;
+                            
+                            // Calculate optimal release distance
+                            const releaseDistance = AIRCRAFT_HORIZONTAL_SPEED * timeToFall;
+                            
+                            // Calculate release position
+                            const releasePosition = new THREE.Vector3(
+                                TARGET_POINT.x - this.direction.x * releaseDistance,
+                                HORIZONTAL_RELEASE_HEIGHT,
+                                TARGET_POINT.z - this.direction.z * releaseDistance
+                            );
+                            
+                            // Calculate horizontal segment start and end
+                            const HORIZONTAL_SEGMENT_LENGTH = 30;
+                            const horizontalSegmentStart = new THREE.Vector3(
+                                releasePosition.x - this.direction.x * HORIZONTAL_SEGMENT_LENGTH,
+                                HORIZONTAL_RELEASE_HEIGHT,
+                                releasePosition.z - this.direction.z * HORIZONTAL_SEGMENT_LENGTH
+                            );
+                            
+                            const CONTINUE_DISTANCE = 15;
+                            const horizontalSegmentEnd = new THREE.Vector3(
+                                releasePosition.x + this.direction.x * CONTINUE_DISTANCE,
+                                HORIZONTAL_RELEASE_HEIGHT,
+                                releasePosition.z + this.direction.z * CONTINUE_DISTANCE
+                            );
+                            
+                            // Store horizontal segment points for visualization
+                            this.horizontalSegmentPoints = [
+                                horizontalSegmentStart.clone(),
+                                releasePosition.clone(),
+                                horizontalSegmentEnd.clone()
+                            ];
+                            
+                            // STEP 2: Create smooth approach curve
+                            const totalDistance = startPos.distanceTo(TARGET_POINT);
+                            
+                            // Define approach control points
+                            const p0 = startPos;
+                            const cp1 = new THREE.Vector3(
+                                p0.x + this.direction.x * (totalDistance * 0.25),
+                                p0.y + 5,
+                                p0.z + this.direction.z * (totalDistance * 0.25)
+                            );
+                            
+                            const cp2 = new THREE.Vector3(
+                                p0.x + this.direction.x * (totalDistance * 0.4),
+                                p0.y * 0.8,
+                                p0.z + this.direction.z * (totalDistance * 0.4)
+                            );
+                            
+                            const cp3 = new THREE.Vector3(
+                                horizontalSegmentStart.x - this.direction.x * 50,
+                                horizontalSegmentStart.y + 25,
+                                horizontalSegmentStart.z - this.direction.z * 50
+                            );
+                            
+                            const cp4 = new THREE.Vector3(
+                                horizontalSegmentStart.x - this.direction.x * 25,
+                                horizontalSegmentStart.y + 10,
+                                horizontalSegmentStart.z - this.direction.z * 25
+                            );
+                            
+                            const p1 = horizontalSegmentStart;
+                            
+                            // Generate the smooth approach curve
+                            this.generateSmoothCurve(p0, cp1, cp2, cp3, cp4, p1, 20);
+                            
+                            // STEP 3: Generate horizontal segment with direct point interpolation
+                            
+                            // First horizontal segment (before release)
+                            const horizontalStart = horizontalSegmentStart.clone();
+                            const horizontalRelease = releasePosition.clone();
+                            this.pathPoints.push(horizontalStart);
+                            for (let i = 1; i <= 8; i++) {
+                                const t = i / 9;
+                                const point = new THREE.Vector3(
+                                    horizontalStart.x + (horizontalRelease.x - horizontalStart.x) * t,
+                                    HORIZONTAL_RELEASE_HEIGHT, // Force exact height
+                                    horizontalStart.z + (horizontalRelease.z - horizontalStart.z) * t
+                                );
+                                this.pathPoints.push(point);
+                            }
+                            this.pathPoints.push(horizontalRelease);
+                            
+                            // Second horizontal segment (after release)
+                            const horizontalEnd = horizontalSegmentEnd.clone();
+                            for (let i = 1; i <= 5; i++) {
+                                const t = i / 6;
+                                const point = new THREE.Vector3(
+                                    horizontalRelease.x + (horizontalEnd.x - horizontalRelease.x) * t,
+                                    HORIZONTAL_RELEASE_HEIGHT, // Force exact height
+                                    horizontalRelease.z + (horizontalEnd.z - horizontalRelease.z) * t
+                                );
+                                this.pathPoints.push(point);
+                            }
+                            this.pathPoints.push(horizontalEnd);
+                            
+                            // STEP 4: Generate smooth exit curve
+                            const p2 = horizontalSegmentEnd;
+                            const cp5 = new THREE.Vector3(
+                                p2.x + this.direction.x * 30,
+                                p2.y + 10,
+                                p2.z + this.direction.z * 30
+                            );
+                            
+                            const cp6 = new THREE.Vector3(
+                                p2.x + this.direction.x * 60,
+                                p2.y + 30,
+                                p2.z + this.direction.z * 60
+                            );
+                            
+                            const cp7 = new THREE.Vector3(
+                                p2.x + this.direction.x * 100,
+                                p0.y - 10,
+                                p2.z + this.direction.z * 100
+                            );
+                            
+                            const cp8 = new THREE.Vector3(
+                                p2.x + this.direction.x * 130,
+                                p0.y - 5,
+                                p2.z + this.direction.z * 130
+                            );
+                            
+                            const p3 = new THREE.Vector3(
+                                TARGET_POINT.x + this.direction.x * (totalDistance * 0.6),
+                                p0.y - 15,
+                                TARGET_POINT.z + this.direction.z * (totalDistance * 0.6)
+                            );
+                            
+                            // Generate the smooth exit curve
+                            this.generateSmoothCurve(p2, cp5, cp6, cp7, cp8, p3, 15);
+                            
+                            // STEP 5: Find bomb release point index
+                            let minDistance = Infinity;
+                            let releasePointIndex = 0;
+                            
+                            for (let i = 0; i < this.pathPoints.length; i++) {
+                                const dist = this.pathPoints[i].distanceTo(releasePosition);
+                                if (dist < minDistance) {
+                                    minDistance = dist;
+                                    releasePointIndex = i;
+                                }
+                            }
+                            
+                            this.bombReleasePoint = releasePointIndex;
+                            this.releasePosition = releasePosition.clone();
+                        }
+                    } else {
+                        // HORIZONTAL BOMBING (unchanged)
+                        // =======================
+                        const height = 100;
+                        const gravity = 0.08;
+                        
+                        const timeToFall = Math.sqrt(2 * height / gravity);
+                        const horizontalSpeed = 2.5;
+                        const bombOffset = horizontalSpeed * timeToFall; 
+                        
+                        const releasePoint = new THREE.Vector3(
+                            this.targetPosition.x - this.direction.x * bombOffset,
+                            100,
+                            this.targetPosition.z - this.direction.z * bombOffset
+                        );
+                        
+                        const approachPoint = new THREE.Vector3(
+                            releasePoint.x - this.direction.x * 80,
+                            100,
+                            releasePoint.z - this.direction.z * 80
+                        );
+                        
+                        const exitPoint = new THREE.Vector3(
+                            this.targetPosition.x + this.direction.x * 80,
+                            100,
+                            this.targetPosition.z + this.direction.z * 80
+                        );
+                        
+                        this.pathPoints = [startPos, approachPoint, releasePoint, exitPoint];
+                        this.bombReleasePoint = 2;
+                    }
+                }
+
+                generateSmoothCurve(p0, p1, p2, p3, p4, p5, segments) {
+                    // If this is not the first curve segment, don't duplicate the start point
+                    const startIndex = this.pathPoints.length > 0 ? 1 : 0;
+                    
+                    // We're using a 5th degree Bezier curve for ultimate smoothness
+                    // This curve has 6 control points for maximum flexibility
+                    for (let i = startIndex; i <= segments; i++) {
+                        const t = i / segments;
+                        
+                        // Calculate blending functions for 5th degree Bezier
+                        const b0 = Math.pow(1 - t, 5);
+                        const b1 = 5 * Math.pow(1 - t, 4) * t;
+                        const b2 = 10 * Math.pow(1 - t, 3) * t * t;
+                        const b3 = 10 * Math.pow(1 - t, 2) * t * t * t;
+                        const b4 = 5 * (1 - t) * Math.pow(t, 4);
+                        const b5 = Math.pow(t, 5);
+                        
+                        // Create point using all 6 control points
+                        const point = new THREE.Vector3(
+                            b0 * p0.x + b1 * p1.x + b2 * p2.x + b3 * p3.x + b4 * p4.x + b5 * p5.x,
+                            b0 * p0.y + b1 * p1.y + b2 * p2.y + b3 * p3.y + b4 * p4.y + b5 * p5.y,
+                            b0 * p0.z + b1 * p1.z + b2 * p2.z + b3 * p3.z + b4 * p4.z + b5 * p5.z
+                        );
+                        
+                        this.pathPoints.push(point);
+                    }
+                }
+
+                // Simple linear interpolation for smoother paths with fewer points
+                interpolatePoints(start, end, count) {
+                    for (let i = 1; i <= count; i++) {
+                        const t = i / (count + 1);
+                        const point = new THREE.Vector3(
+                            start.x + (end.x - start.x) * t,
+                            start.y + (end.y - start.y) * t,
+                            start.z + (end.z - start.z) * t
+                        );
+                        this.pathPoints.push(point);
+                    }
+                }
+                
+                // Store point index in user data for each marker
+                visualizeFlightPath() {
+                    // Create a line for the path
+                    const curveGeometry = new THREE.BufferGeometry();
+                    curveGeometry.setFromPoints(this.pathPoints);
+                    
+                    // Use different colors for different bombing types
+                    let pathColor;
+                    if (!this.isDiving) {
+                        pathColor = 0x00aaff; // Blue for horizontal bombing
+                    } else if (this.bombingTechnique === 'dive-level') {
+                        pathColor = 0xff5500; // Orange-red for dive-level bombing
+                    } else { // dive-glide
+                        pathColor = 0xff9900; // Amber for dive-glide bombing
+                    }
+                    
+                    const pathMaterial = new THREE.LineBasicMaterial({ 
+                        color: pathColor,
+                        transparent: true,
+                        opacity: 0.7,
+                        linewidth: 2
+                    });
+                    
+                    this.pathLine = new THREE.Line(curveGeometry, pathMaterial);
+                    scene.add(this.pathLine);
+                    
+                    // Add markers at key points
+                    this.pathMarkers = [];
+                    
+                    if (this.isDiving) {
+                        if (this.bombingTechnique === 'dive-glide') {
+                            // DIVE-GLIDE BOMBING VISUALIZATION
+                            // ==================================
+                            
+                            // Create special markers for the dive path
+                            const keyPoints = [
+                                { position: this.pathPoints[0], color: 0xffff00, label: "Start" },
+                                { position: this.divePoints.diveStart, color: 0x00ff00, label: "Dive start" },
+                                { position: this.pathPoints[this.bombReleasePoint], color: 0xff0000, label: "Release" },
+                                { position: this.pathPoints[this.pathPoints.length - 1], color: 0xffaa00, label: "Exit"}
+                            ];
+                            
+                            // Create markers for key points
+                            keyPoints.forEach((point, index) => {
+                                // Create marker
+                                const markerGeometry = new THREE.SphereGeometry(1.5, 8, 8);
+                                const markerMaterial = new THREE.MeshBasicMaterial({ 
+                                    color: point.color,
+                                    transparent: true,
+                                    opacity: 0.7
+                                });
+                                const marker = new THREE.Mesh(markerGeometry, markerMaterial);
+                                marker.position.copy(point.position);
+                                
+                                marker.userData.pointIndex = index === 2 ? this.bombReleasePoint : (index === 0 ? 0 : 999);
+                                scene.add(marker);
+                                this.pathMarkers.push(marker);
+                                
+                                // Special marker for bomb release point
+                                if (index === 2) {
+                                    const bombGeometry = new THREE.BoxGeometry(3, 3, 3);
+                                    const bombMaterial = new THREE.MeshBasicMaterial({ 
+                                        color: 0xff0000,
+                                        transparent: true,
+                                        opacity: 0.5,
+                                        wireframe: true
+                                    });
+                                    const bombMarker = new THREE.Mesh(bombGeometry, bombMaterial);
+                                    bombMarker.position.copy(point.position);
+                                    bombMarker.userData.pointIndex = this.bombReleasePoint;
+                                    scene.add(bombMarker);
+                                    this.pathMarkers.push(bombMarker);
+                                }
+                            });
+                            
+                            // Uncomment this to Visualize the dive path specifically
+                            // const diveLineGeometry = new THREE.BufferGeometry().setFromPoints([
+                            //     this.divePoints.diveStart,
+                            //     this.divePoints.bombRelease
+                            // ]);
+                            
+                            // const diveLineMaterial = new THREE.LineBasicMaterial({
+                            //     color: 0xff0000,
+                            //     transparent: true,
+                            //     opacity: 0.6,
+                            //     linewidth: 2
+                            // });
+                            
+                            // const diveLine = new THREE.Line(diveLineGeometry, diveLineMaterial);
+                            // scene.add(diveLine);
+                            // this.pathMarkers.push(diveLine);
+                            
+                        } else if (this.bombingTechnique === 'dive-level') {
+                            // DIVE-LEVEL BOMBING VISUALIZATION
+                            // =================================
+                            
+                            // For horizontal segment dive bombing, show key points
+                            const keyPointIndices = [
+                                0,                              // Start
+                                this.bombReleasePoint,          // Bombing point 
+                                this.pathPoints.length - 1      // Exit
+                            ];
+                            
+                            const colors = [
+                                0xffff00,  // Start (yellow)
+                                0xff0000,  // Bomb release (red)
+                                0xffaa00   // Exit (orange)
+                            ];
+                            
+                            keyPointIndices.forEach((pointIndex, index) => {
+                                if (pointIndex >= this.pathPoints.length) return;
+                                
+                                const point = this.pathPoints[pointIndex];
+                                
+                                // Create marker with smaller size for less visual clutter
+                                const markerGeometry = new THREE.SphereGeometry(1.5, 8, 8);
+                                const markerMaterial = new THREE.MeshBasicMaterial({ 
+                                    color: colors[index],
+                                    transparent: true,
+                                    opacity: 0.6
+                                });
+                                const marker = new THREE.Mesh(markerGeometry, markerMaterial);
+                                marker.position.copy(point);
+                                
+                                marker.userData.pointIndex = pointIndex;
+                                scene.add(marker);
+                                this.pathMarkers.push(marker);
+                                
+                                // Special marker for bomb release point
+                                if (index === 1) {
+                                    const bombGeometry = new THREE.BoxGeometry(3, 3, 3);
+                                    const bombMaterial = new THREE.MeshBasicMaterial({ 
+                                        color: 0xff0000,
+                                        transparent: true,
+                                        opacity: 0.5,
+                                        wireframe: true
+                                    });
+                                    const bombMarker = new THREE.Mesh(bombGeometry, bombMaterial);
+                                    bombMarker.position.copy(point);
+                                    bombMarker.userData.pointIndex = pointIndex;
+                                    scene.add(bombMarker);
+                                    this.pathMarkers.push(bombMarker);
+                                }
+                            });
+                            
+                            // Visualize horizontal segment with subtle indicator
+                            if (this.horizontalSegmentPoints) {
+                                const horizontalLine = new THREE.Line(
+                                    new THREE.BufferGeometry().setFromPoints([
+                                        this.horizontalSegmentPoints[0],
+                                        this.horizontalSegmentPoints[2]
+                                    ]),
+                                    new THREE.LineDashedMaterial({
+                                        color: 0xffaa00,
+                                        dashSize: 3,
+                                        gapSize: 2,
+                                        transparent: true,
+                                        opacity: 0.4
+                                    })
+                                );
+                                horizontalLine.computeLineDistances();
+                                scene.add(horizontalLine);
+                                this.pathMarkers.push(horizontalLine);
+                                
+                                // Add "LEVEL" text indicator 
+                                const levelIndicator = document.createElement('div');
+                                levelIndicator.textContent = "LEVEL";
+                                levelIndicator.style.position = 'absolute';
+                                levelIndicator.style.color = '#ffaa00';
+                                levelIndicator.style.backgroundColor = 'rgba(0,0,0,0.5)';
+                                levelIndicator.style.padding = '2px 5px';
+                                levelIndicator.style.borderRadius = '3px';
+                                levelIndicator.style.fontSize = '10px';
+                                document.body.appendChild(levelIndicator);
+                                
+                                // Position will be updated in animation loop
+                                this.levelIndicator = levelIndicator;
+                            }
+                        }
+                    } else {
+                        // Standard horizontal bombing visualization
+                        const keyPoints = [
+                            0, // Start
+                            this.bombReleasePoint, // Bombing point
+                            this.pathPoints.length - 1 // Exit
+                        ];
+                        
+                        const colors = [0xffff00, 0xff0000, 0xffaa00]; // start, bombing, exit
+                        
+                        keyPoints.forEach((pointIndex, index) => {
+                            if (pointIndex >= this.pathPoints.length) return;
+                            
+                            const point = this.pathPoints[pointIndex];
+                            
+                            // Create marker
+                            const markerGeometry = new THREE.SphereGeometry(2, 8, 8);
+                            const markerMaterial = new THREE.MeshBasicMaterial({ 
+                                color: colors[index],
+                                transparent: true,
+                                opacity: 0.6
+                            });
+                            const marker = new THREE.Mesh(markerGeometry, markerMaterial);
+                            marker.position.copy(point);
+                            marker.userData.pointIndex = pointIndex;
+                            scene.add(marker);
+                            this.pathMarkers.push(marker);
+                            
+                            // Add box marker for bomb release point
+                            if (index === 1) { // Bombing point
+                                const bombGeometry = new THREE.BoxGeometry(3, 3, 3);
+                                const bombMaterial = new THREE.MeshBasicMaterial({ 
+                                    color: 0xff0000,
+                                    transparent: true,
+                                    opacity: 0.5,
+                                    wireframe: true
+                                });
+                                const bombMarker = new THREE.Mesh(bombGeometry, bombMaterial);
+                                bombMarker.position.copy(point);
+                                bombMarker.userData.pointIndex = pointIndex;
+                                scene.add(bombMarker);
+                                this.pathMarkers.push(bombMarker);
+                            }
+                        });
+                    }
+                    
+                    // Add trajectory prediction line from bombing point to ground
+                    const bombPoint = this.pathPoints[this.bombReleasePoint];
+                    const groundPoint = new THREE.Vector3(
+                        this.targetPosition.x,
+                        0,
+                        this.targetPosition.z
+                    );
+                    
+                    const trajectoryGeometry = new THREE.BufferGeometry().setFromPoints([
+                        bombPoint,
+                        groundPoint
+                    ]);
+                    
+                    const trajectoryMaterial = new THREE.LineDashedMaterial({
+                        color: 0xff0000,
+                        dashSize: 2,
+                        gapSize: 1,
+                        transparent: true,
+                        opacity: 0.5
+                    });
+                    
+                    const trajectoryLine = new THREE.Line(trajectoryGeometry, trajectoryMaterial);
+                    trajectoryLine.computeLineDistances();
+                    trajectoryLine.userData = { pointIndex: 999 };
+                    scene.add(trajectoryLine);
+                    this.pathMarkers.push(trajectoryLine);
+                }
+                
+                setupTrail() {
+                    // Create trail effect with points
+                    const trailGeometry = new THREE.BufferGeometry();
+                    const trailMaterial = new THREE.PointsMaterial({
+                        color: this.isDiving ? 0xff3300 : 0x3366ff,
+                        size: 1,
+                        blending: THREE.AdditiveBlending,
+                        transparent: true,
+                        opacity: 0.7
+                    });
+                    
+                    this.trailPoints = [];
+                    for (let i = 0; i < 20; i++) {
+                        this.trailPoints.push(this.mesh.position.clone());
+                    }
+                    trailGeometry.setFromPoints(this.trailPoints);
+                    
+                    this.trail = new THREE.Points(trailGeometry, trailMaterial);
+                    scene.add(this.trail);
+                }
+                
+                update() {
+                    // Check if we've reached end of path
+                    if (this.currentPoint >= this.pathPoints.length - 1) {
+                        this.remove();
+                        return false;
+                    }
+                    
+                    // Get current and next points
+                    const currentPoint = this.pathPoints[this.currentPoint];
+                    const nextPoint = this.pathPoints[this.currentPoint + 1];
+                    
+                    // Calculate direction and distance
+                    const direction = new THREE.Vector3().subVectors(nextPoint, currentPoint);
+                    const distance = direction.length();
+                    direction.normalize();
+                    
+                    // Update progress
+                    this.progress += this.speed;
+                    
+                    // Check if we've reached the next point
+                    if (this.progress >= distance) {
+                        // Move to next segment
+                        this.currentPoint++;
+                        this.progress = 0;
+                        
+                        // Check if we're at bombing point
+                        if (this.currentPoint === this.bombReleasePoint && !this.hasBombed) {
+                            this.dropBomb();
+                            this.hasBombed = true;
+                        }
+                        
+                        // End of path check
+                        if (this.currentPoint >= this.pathPoints.length - 1) {
+                            this.remove();
+                            return false;
+                        }
+                    } else {
+                        // Move along current segment
+                        const newPosition = new THREE.Vector3()
+                            .copy(currentPoint)
+                            .add(direction.clone().multiplyScalar(this.progress));
+                        
+                        this.mesh.position.copy(newPosition);
+                        
+                        // Face direction of travel
+                        const lookTarget = new THREE.Vector3()
+                            .copy(newPosition)
+                            .add(direction);
+                        this.mesh.lookAt(lookTarget);
+                        this.mesh.rotateX(Math.PI / 2);
+                    }
+                    
+                    // Update trail
+                    for (let j = this.trailPoints.length - 1; j > 0; j--) {
+                        this.trailPoints[j].copy(this.trailPoints[j - 1]);
+                    }
+                    this.trailPoints[0].copy(this.mesh.position);
+                    this.trail.geometry.setFromPoints(this.trailPoints);
+                    this.trail.geometry.attributes.position.needsUpdate = true;
+                    
+                    // Fixed: Only fade markers that have valid material
+                    // This fixes the "Cannot read properties of undefined (reading 'opacity')" error
+                    this.pathMarkers.forEach((marker) => {
+                        if (marker && marker.material && marker.material.opacity !== undefined) {
+                            if (marker.userData.pointIndex < this.currentPoint) {
+                                marker.material.opacity = Math.max(0.1, marker.material.opacity - 0.01);
+                            }
+                        }
+                    });
+                    
+                    return true;
+                }
+                
+                dropBomb() {
+                    let bombPosition = this.mesh.position.clone();
+                    
+                    if (this.isDiving) {
+                        if (this.bombingTechnique === 'dive-glide') {
+                            // DIVE-GLIDE BOMBING - bombs are released during dive
+                            
+                            // Calculate direct vector to target
+                            const toTarget = new THREE.Vector3(
+                                this.targetPosition.x - bombPosition.x,
+                                this.targetPosition.y - bombPosition.y,
+                                this.targetPosition.z - bombPosition.z
+                            ).normalize();
+                            
+                            // Get current velocity from the dive angle
+                            const currentPointIndex = this.bombReleasePoint;
+                            let diveVelocity;
+                            
+                            // Calculate velocity based on dive angle
+                            if (currentPointIndex < this.pathPoints.length - 1) {
+                                const currentPoint = this.pathPoints[currentPointIndex];
+                                const nextPoint = this.pathPoints[Math.min(currentPointIndex + 1, this.pathPoints.length - 1)];
+                                diveVelocity = new THREE.Vector3().subVectors(nextPoint, currentPoint).normalize();
+                            } else {
+                                diveVelocity = new THREE.Vector3(this.direction.x, -0.8, this.direction.z).normalize();
+                            }
+                            
+                            // Add slight target correction to account for dive angle
+                            const velocity = new THREE.Vector3()
+                                .addScaledVector(diveVelocity, 2.2)       // Strong dive momentum
+                                .addScaledVector(toTarget, 2.0);          // Target correction influence
+                            
+                            // Normalize and scale to appropriate speed
+                            velocity.normalize().multiplyScalar(2.5);
+
+                            // Create bomb with calculated trajectory
+                            const bomb = new Bomb(
+                                bombPosition,
+                                this.targetPosition,
+                                true,
+                                velocity
+                            );
+                            
+                            // Special gravity for dive-glide bombs
+                            bomb.gravity = 0.12;
+                            
+                            bombs.push(bomb);
+                        } else if (this.bombingTechnique === 'dive-level') {
+                            // DIVE-LEVEL BOMBING - release during horizontal segment
+                            
+                            // Calculate horizontal distance to target
+                            const horizontalDistance = new THREE.Vector2(
+                                this.targetPosition.x - bombPosition.x,
+                                this.targetPosition.z - bombPosition.z
+                            ).length();
+                            
+                            // Use the same gravity as horizontal bombing
+                            const gravity = 0.12;
+                            
+                            // Get current height
+                            const height = bombPosition.y;
+                            
+                            // Use the horizontal bombing formula to calculate time to fall
+                            const timeToFall = Math.sqrt(2 * height / gravity);
+                            
+                            // Calculate required horizontal speed
+                            const horizontalSpeed = horizontalDistance / timeToFall;
+                            
+                            // Calculate direction to target
+                            const horizontalDirection = new THREE.Vector2(
+                                this.targetPosition.x - bombPosition.x,
+                                this.targetPosition.z - bombPosition.z
+                            ).normalize();
+                            
+                            // Create velocity vector exactly as in horizontal bombing
+                            const velocity = new THREE.Vector3(
+                                horizontalDirection.x * horizontalSpeed,
+                                0, // Start with zero vertical velocity
+                                horizontalDirection.y * horizontalSpeed
+                            );
+                            
+                            // Create bomb with this calculated trajectory
+                            const bomb = new Bomb(
+                                bombPosition, 
+                                this.targetPosition, 
+                                true, // Still a dive bomb for visual effects
+                                velocity // Pass the pre-calculated velocity directly
+                            );
+                            
+                            // Compensate with higher gravity
+                            bomb.gravity = 0.12;
+                            
+                            bombs.push(bomb);
+                        }
+                    } else {
+                        // Regular horizontal bombing
+                        const bombDirection = this.direction.clone();
+                        const bomb = new Bomb(
+                            bombPosition, 
+                            this.targetPosition, 
+                            false,
+                            bombDirection
+                        );
+
+                        bomb.gravity = 0.07;
+
+                        bombs.push(bomb);
+                    }
+                    
+                    // Visual effects
+                    const flashLight = new THREE.PointLight(0xffffaa, 2, 20);
+                    flashLight.position.copy(bombPosition);
+                    scene.add(flashLight);
+                    
+                    setTimeout(() => {
+                        scene.remove(flashLight);
+                    }, 200);
+                }
+                
+                remove() {
+                    scene.remove(this.mesh);
+                    scene.remove(this.trail);
+                    
+                    // Remove path visualization
+                    scene.remove(this.pathLine);
+                    this.pathMarkers.forEach(marker => {
+                        scene.remove(marker);
+                    });
+                    
+                    // Remove any text indicators
+                    if (this.levelIndicator) {
+                        document.body.removeChild(this.levelIndicator);
+                        this.levelIndicator = null;
+                    }
+                    
+                    const index = aircrafts.indexOf(this);
+                    if (index !== -1) {
+                        aircrafts.splice(index, 1);
+                    }
+                }
+            }
+            
+            // Bomb class with improved physics
+            class Bomb {
+                constructor(position, targetPosition, isDiving, directionOrVelocity) {
+                    this.position = position.clone();
+                    this.targetPosition = targetPosition.clone();
+                    this.isDiving = isDiving;
+                    
+                    // Initialize gravity (may be overridden later)
+                    this.gravity = 0.08;
+                    
+                    if (this.isDiving) {
+                        // For dive bombing techniques
+                        if (directionOrVelocity instanceof THREE.Vector3 && 
+                            directionOrVelocity.length() > 0) {
+                            
+                            // Use the pre-calculated velocity
+                            this.velocity = directionOrVelocity.clone();
+                        } else {
+                            // Fallback to a basic velocity if something went wrong
+                            this.velocity = new THREE.Vector3(0, -1, 0);
+                        }
+                    } else {
+                        // Horizontal bombing - calculate ballistic trajectory
+                        const horizontalDistance = new THREE.Vector2(
+                            targetPosition.x - position.x,
+                            targetPosition.z - position.z
+                        ).length();
+                        
+                        const height = position.y;
+                        const timeToFall = Math.sqrt(2 * height / this.gravity);
+                        
+                        const horizontalSpeed = horizontalDistance / timeToFall;
+                        
+                        const horizontalDirection = new THREE.Vector2(
+                            targetPosition.x - position.x,
+                            targetPosition.z - position.z
+                        ).normalize();
+                        
+                        this.velocity = new THREE.Vector3(
+                            horizontalDirection.x * horizontalSpeed,
+                            0, // Start with zero vertical velocity
+                            horizontalDirection.y * horizontalSpeed
+                        );
+                    }
+                    
+                    // Create bomb model
+                    const geometry = isDiving ? 
+                        new THREE.ConeGeometry(2, 8, 6) : 
+                        new THREE.SphereGeometry(2, 6, 6);
+                    const material = new THREE.MeshBasicMaterial({ color: 0x000000 });
+                    this.mesh = new THREE.Mesh(geometry, material);
+                    
+                    // Set initial bomb rotation to match aircraft direction
+                    if (directionOrVelocity) {
+                        this.mesh.lookAt(position.clone().add(directionOrVelocity));
+                    }
+                    
+                    this.mesh.position.copy(this.position);
+                    scene.add(this.mesh);
+                    
+                    // Create targeting laser
+                    const laserGeometry = new THREE.CylinderGeometry(0.1, 0.1, 1, 6);
+                    const laserMaterial = new THREE.MeshBasicMaterial({
+                        color: 0xff0000,
+                        transparent: true,
+                        opacity: 0.7
+                    });
+                    this.laser = new THREE.Mesh(laserGeometry, laserMaterial);
+                    scene.add(this.laser);
+                    
+                    // Create target marker on ground
+                    const targetGeometry = new THREE.CircleGeometry(3, 12);
+                    const targetMaterial = new THREE.MeshBasicMaterial({
+                        color: 0xff0000,
+                        transparent: true,
+                        opacity: 0.5,
+                        side: THREE.DoubleSide
+                    });
+                    this.targetMarker = new THREE.Mesh(targetGeometry, targetMaterial);
+                    this.targetMarker.position.copy(this.targetPosition);
+                    this.targetMarker.position.y = 0.1; // Slightly above ground
+                    this.targetMarker.rotation.x = -Math.PI / 2; // Flat on ground
+                    scene.add(this.targetMarker);
+                    
+                    // Create bomb trajectory visualization
+                    this.createTrajectoryVisualization();
+                }
+                
+                // Optimized trajectory visualization with fewer points
+                createTrajectoryVisualization() {
+                    // For performance, only show trajectory for horizontal bombing
+                    // Dive bombing is accurate enough without complex visualization
+                    if (!this.isDiving) {
+                        // Calculate estimated trajectory points with fewer segments
+                        const trajectoryPoints = [];
+                        const simulationSteps = 8; // Reduced from 20
+                        let simPosition = this.position.clone();
+                        let simVelocity = this.velocity.clone();
+                        
+                        for (let i = 0; i < simulationSteps; i++) {
+                            trajectoryPoints.push(simPosition.clone());
+                            
+                            // Simulate physics
+                            simVelocity.y -= this.gravity;
+                            simPosition.add(simVelocity);
+                            
+                            // Stop if we hit the ground
+                            if (simPosition.y <= 0) {
+                                simPosition.y = 0.1;
+                                trajectoryPoints.push(simPosition);
+                                break;
+                            }
+                        }
+                        
+                        // Create trajectory line
+                        const trajectoryGeometry = new THREE.BufferGeometry();
+                        trajectoryGeometry.setFromPoints(trajectoryPoints);
+                        
+                        const trajectoryMaterial = new THREE.LineDashedMaterial({
+                            color: 0xffff00,
+                            dashSize: 2,
+                            gapSize: 1,
+                            transparent: true,
+                            opacity: 0.4
+                        });
+                        
+                        this.trajectoryLine = new THREE.Line(trajectoryGeometry, trajectoryMaterial);
+                        this.trajectoryLine.computeLineDistances(); // Required for dashed lines
+                        scene.add(this.trajectoryLine);
+                    } else {
+                        // For dive bombing, just show a simple line to target
+                        const trajectoryGeometry = new THREE.BufferGeometry();
+                        trajectoryGeometry.setFromPoints([
+                            this.position,
+                            new THREE.Vector3(this.targetPosition.x, 0, this.targetPosition.z)
+                        ]);
+                        
+                        const trajectoryMaterial = new THREE.LineDashedMaterial({
+                            color: 0xff5500,
+                            dashSize: 2,
+                            gapSize: 1,
+                            transparent: true,
+                            opacity: 0.3
+                        });
+                        
+                        this.trajectoryLine = new THREE.Line(trajectoryGeometry, trajectoryMaterial);
+                        this.trajectoryLine.computeLineDistances(); // Required for dashed lines
+                        scene.add(this.trajectoryLine);
+                    }
+                }
+                
+                update() {
+                    // Apply gravity
+                    this.velocity.y -= this.gravity;
+                    
+                    // Update position
+                    this.position.add(this.velocity);
+                    this.mesh.position.copy(this.position);
+
+                    // Optional: Add air resistance for more realism
+                    this.velocity.multiplyScalar(0.995); // Small drag factor
+                    
+                    // Rotate bomb for visual effect
+                    this.mesh.rotation.x += 0.05;
+                    this.mesh.rotation.z += 0.03;
+                    
+                    // Update laser to point from bomb to target
+                    const direction = new THREE.Vector3().subVectors(this.targetPosition, this.position);
+                    const distance = direction.length();
+                    
+                    this.laser.scale.y = distance;
+                    this.laser.position.copy(this.position.clone().add(direction.clone().multiplyScalar(0.5)));
+                    
+                    // Make the laser point at the target
+                    this.laser.quaternion.setFromUnitVectors(
+                        new THREE.Vector3(0, 1, 0),
+                        direction.clone().normalize()
+                    );
+                    
+                    // Pulse the target marker
+                    const scale = 1 + 0.2 * Math.sin(Date.now() * 0.01);
+                    this.targetMarker.scale.set(scale, scale, 1);
+                    
+                    // Fade out trajectory visualization
+                    if (this.trajectoryLine) {
+                        this.trajectoryLine.material.opacity = Math.max(0, this.trajectoryLine.material.opacity - 0.01);
+                    }
+                    
+                    // Check for ground collision
+                    if (this.position.y <= 0) {
+                        this.explode();
+                        return false;
+                    }
+                    
+                    return true;
+                }
+                
+                explode() {
+                    // Create explosion
+                    const explosion = new Explosion(this.position.clone());
+                    explosions.push(explosion);
+
+                    // Add a scorch mark on the ground
+                    addScorchMark(this.position);
+
+                    // Add napalm fire area
+                    if (enableNapalm) {
+                        new Napalm(new THREE.Vector3(this.position.x, 0.1, this.position.z));
+                    }
+                    
+                    // Remove laser and target marker
+                    scene.remove(this.laser);
+                    scene.remove(this.targetMarker);
+                    scene.remove(this.trajectoryLine);
+                    
+                    // Remove bomb
+                    scene.remove(this.mesh);
+                    const index = bombs.indexOf(this);
+                    if (index !== -1) {
+                        bombs.splice(index, 1);
+                    }
+                    
+                    // Damage nearby targets
+                    damageNearbyTargets(this.position);
+                }
+            }
+
+            // Optimized Explosion class with fewer particles
+            class Explosion {
+                constructor(position) {
+                    this.position = position.clone();
+                    this.particles = [];
+                    this.startTime = Date.now();
+                    this.duration = 1500; // Longer duration for better effect
+                    this.age = 0;
+                    
+                    // Create colorful particles with more variety
+                    const particleCount = 25; // More particles
+                    const colors = [0xff5500, 0xff0000, 0xffaa00, 0xffff00]; // Fire colors
+                    
+                    for (let i = 0; i < particleCount; i++) {
+                        // Randomize particle size
+                        const size = 1 + Math.random() * 3;
+                        const geometry = new THREE.SphereGeometry(size, 6, 6);
+                        
+                        // Use more vibrant colors
+                        const colorIndex = Math.floor(Math.random() * colors.length);
+                        const material = new THREE.MeshBasicMaterial({ 
+                            color: colors[colorIndex],
+                            transparent: true,
+                            opacity: 0.9
+                        });
+                        
+                        const particle = new THREE.Mesh(geometry, material);
+                        particle.position.copy(position);
+                        
+                        // More dynamic velocities
+                        const velocity = new THREE.Vector3(
+                            Math.random() * 4 - 2,  // Wider spread
+                            Math.random() * 4,      // Higher upward motion
+                            Math.random() * 4 - 2
+                        ).normalize().multiplyScalar(0.8 + Math.random() * 2.0);
+                        
+                        particle.velocity = velocity;
+                        particle.birthTime = Date.now();
+                        particle.lifetime = 500 + Math.random() * 1000; // Random lifetime
+                        
+                        scene.add(particle);
+                        this.particles.push(particle);
+                    }
+                    
+                    // Larger shockwave with better coloring
+                    const shockwaveGeometry = new THREE.RingGeometry(0.1, 8, 20);
+                    const shockwaveMaterial = new THREE.MeshBasicMaterial({
+                        color: 0xff9900,
+                        transparent: true,
+                        opacity: 0.8,
+                        side: THREE.DoubleSide,
+                        depthWrite: false
+                    });
+                    
+                    this.shockwave = new THREE.Mesh(shockwaveGeometry, shockwaveMaterial);
+                    this.shockwave.position.copy(position);
+                    this.shockwave.position.y = 0.1 + Math.random() * 0.05;
+                    this.shockwave.rotation.x = -Math.PI / 2;
+                    scene.add(this.shockwave);
+                    
+                    // Brighter light flash with color transition
+                    this.light = new THREE.PointLight(0xffcc00, 8, 70);
+                    this.light.position.copy(position);
+                    this.light.position.y += 2;
+                    scene.add(this.light);
+                    
+                    // Secondary flash for extra effect
+                    this.secondaryLight = new THREE.PointLight(0xff0000, 5, 40);
+                    this.secondaryLight.position.copy(position);
+                    scene.add(this.secondaryLight);
+                    
+                    // Add fire column effect
+                    this.createFireColumn(position);
+                    
+                    // Add smoke particles
+                    this.createSmokeCloud(position);
+                }
+                
+                createFireColumn(position) {
+                    this.fireParticles = [];
+                    const columnCount = 15;
+                    
+                    for (let i = 0; i < columnCount; i++) {
+                        const size = 3 + Math.random() * 4;
+                        const geometry = new THREE.SphereGeometry(size, 6, 6);
+                        
+                        // Fire gradient from yellow to red
+                        const color = new THREE.Color();
+                        color.setHSL(0.05 - (i / columnCount) * 0.05, 1, 0.5);
+                        
+                        const material = new THREE.MeshBasicMaterial({
+                            color: color,
+                            transparent: true,
+                            opacity: 0.7
+                        });
+                        
+                        const fire = new THREE.Mesh(geometry, material);
+                        fire.position.copy(position);
+                        fire.position.y += i * 1.5; // Stack vertically
+                        
+                        // Slight random offset
+                        fire.position.x += (Math.random() - 0.5) * 2;
+                        fire.position.z += (Math.random() - 0.5) * 2;
+                        
+                        // Upward velocity for fire column
+                        fire.velocity = new THREE.Vector3(
+                            (Math.random() - 0.5) * 0.5,
+                            1.5 + Math.random() * 2,
+                            (Math.random() - 0.5) * 0.5
+                        );
+                        
+                        fire.lifetime = 300 + Math.random() * 700;
+                        fire.birthTime = Date.now();
+                        
+                        scene.add(fire);
+                        this.fireParticles.push(fire);
+                    }
+                }
+                
+                createSmokeCloud(position) {
+                    this.smokeParticles = [];
+                    const smokeCount = 10;
+                    
+                    for (let i = 0; i < smokeCount; i++) {
+                        const size = 4 + Math.random() * 5;
+                        const geometry = new THREE.SphereGeometry(size, 6, 6);
+                        
+                        // Dark smoke colors
+                        const brightness = 0.2 + Math.random() * 0.2;
+                        const material = new THREE.MeshBasicMaterial({
+                            color: new THREE.Color(brightness, brightness, brightness),
+                            transparent: true,
+                            opacity: 0.3
+                        });
+                        
+                        const smoke = new THREE.Mesh(geometry, material);
+                        smoke.position.copy(position);
+                        smoke.position.y += 5 + Math.random() * 5;
+                        
+                        // Random position around explosion
+                        const angle = Math.random() * Math.PI * 2;
+                        const radius = Math.random() * 10;
+                        smoke.position.x += Math.cos(angle) * radius;
+                        smoke.position.z += Math.sin(angle) * radius;
+                        
+                        // Slow upward drift
+                        smoke.velocity = new THREE.Vector3(
+                            (Math.random() - 0.5) * 0.3,
+                            0.5 + Math.random() * 0.5,
+                            (Math.random() - 0.5) * 0.3
+                        );
+                        
+                        smoke.birthTime = Date.now() + Math.random() * 500; // Delayed start
+                        smoke.lifetime = 1500 + Math.random() * 1000; // Longer lifetime
+                        
+                        scene.add(smoke);
+                        this.smokeParticles.push(smoke);
+                    }
+                }
+                
+                update() {
+                    const now = Date.now();
+                    const elapsed = now - this.startTime;
+                    const progress = elapsed / this.duration;
+                    
+                    if (progress >= 1) {
+                        // Remove all particles and effects
+                        this.particles.forEach(particle => {
+                            scene.remove(particle);
+                        });
+                        
+                        this.fireParticles.forEach(fire => {
+                            scene.remove(fire);
+                        });
+                        
+                        this.smokeParticles.forEach(smoke => {
+                            scene.remove(smoke);
+                        });
+                        
+                        scene.remove(this.shockwave);
+                        scene.remove(this.light);
+                        scene.remove(this.secondaryLight);
+                        return false;
+                    }
+                    
+                    // Update main explosion particles
+                    this.particles.forEach(particle => {
+                        const particleElapsed = now - particle.birthTime;
+                        const particleProgress = particleElapsed / particle.lifetime;
+                        
+                        if (particleProgress < 1) {
+                            // Update position with gravity
+                            particle.velocity.y -= 0.04;
+                            particle.position.add(particle.velocity);
+                            
+                            // Fade out and shrink
+                            const scaleFactor = 1 - particleProgress;
+                            particle.scale.set(scaleFactor, scaleFactor, scaleFactor);
+                            particle.material.opacity = (1 - particleProgress) * 0.9;
+                        } else {
+                            // Make invisible when past lifetime
+                            particle.material.opacity = 0;
+                        }
+                    });
+                    
+                    // Update fire column
+                    this.fireParticles.forEach(fire => {
+                        const fireElapsed = now - fire.birthTime;
+                        const fireProgress = fireElapsed / fire.lifetime;
+                        
+                        if (fireProgress < 1) {
+                            // Move upwards
+                            fire.position.add(fire.velocity);
+                            fire.velocity.y *= 0.98; // Slow down
+                            
+                            // Grow initially, then shrink
+                            let scale = fireProgress < 0.3 ? 
+                                1 + fireProgress * 2 : // Grow phase
+                                3 - fireProgress * 3;  // Shrink phase
+                            
+                            scale = Math.max(0.1, scale);
+                            fire.scale.set(scale, scale, scale);
+                            
+                            // Fade out
+                            fire.material.opacity = (1 - fireProgress) * 0.7;
+                        } else {
+                            fire.material.opacity = 0;
+                        }
+                    });
+                    
+                    // Update smoke particles with delayed start
+                    this.smokeParticles.forEach(smoke => {
+                        const smokeElapsed = now - smoke.birthTime;
+                        
+                        if (smokeElapsed > 0) {
+                            const smokeProgress = smokeElapsed / smoke.lifetime;
+                            
+                            if (smokeProgress < 1) {
+                                // Slow rising motion
+                                smoke.position.add(smoke.velocity);
+                                
+                                // Grow initially, then very slowly shrink
+                                let scale = smokeProgress < 0.4 ? 
+                                    1 + smokeProgress : // Grow phase
+                                    1.4 - (smokeProgress - 0.4) * 0.4; // Slow shrink
+                                
+                                smoke.scale.set(scale, scale, scale);
+                                
+                                // Fade in then out
+                                smoke.material.opacity = smokeProgress < 0.2 ? 
+                                    smokeProgress * 1.5 : // Fade in
+                                    0.3 - (smokeProgress - 0.2) * 0.3; // Fade out
+                            } else {
+                                smoke.material.opacity = 0;
+                            }
+                        }
+                    });
+                    
+                    // Update shockwave
+                    const shockwaveSize = 1 + progress * 30;
+                    this.shockwave.scale.set(shockwaveSize, shockwaveSize, 1);
+                    this.shockwave.material.opacity = (1 - progress) * 0.8;
+                    
+                    // Update main light
+                    this.light.intensity = 8 * Math.max(0, (1 - progress * 1.5));
+                    
+                    // Color shift from yellow to red
+                    const lightHue = 0.1 - progress * 0.1;
+                    this.light.color.setHSL(lightHue, 1, 0.5);
+                    
+                    // Secondary light pulse
+                    const pulseFactor = Math.sin(progress * Math.PI * 6);
+                    this.secondaryLight.intensity = 5 * Math.max(0, (1 - progress * 2)) * (0.7 + 0.3 * pulseFactor);
+                    
+                    return true;
+                }
+            }
+
+            // Add this function to create scorch marks
+            function addScorchMark(position) {
+                // Create a circular burn mark on the ground
+                const size = 15 + Math.random() * 20; // Random size for variety
+                const scorch = createScorchMark(size, position);
+                
+                // Manage maximum number of scorch marks
+                scorchMarks.push(scorch);
+                if (scorchMarks.length > MAX_SCORCH_MARKS) {
+                    // Remove oldest scorch mark
+                    const oldestScorch = scorchMarks.shift();
+                    scene.remove(oldestScorch);
+                }
+            }
+
+            function createScorchMark(size, position) {
+                const scorchGeometry = new THREE.CircleGeometry(size, 12); // Lower resolution
+                const scorchMaterial = new THREE.MeshBasicMaterial({
+                    color: 0x000000,
+                    transparent: true,
+                    opacity: 0.5,
+                    depthWrite: false
+                });
+                
+                const scorch = new THREE.Mesh(scorchGeometry, scorchMaterial);
+                scorch.position.set(position.x, 0.05, position.z);
+                scorch.rotation.x = -Math.PI / 2;
+                scene.add(scorch);
+                
+                // Faster fade out (3-4 seconds)
+                scorch.birthTime = Date.now();
+                scorch.lifetime = 3000 + Math.random() * 1000;
+                
+                return scorch;
+            }
+
+            function clearAllNapalmEffects() {
+                // Clone the array to avoid issues during iteration
+                const napalmAreasCopy = [...napalmAreas];
+                napalmAreasCopy.forEach(napalm => napalm.removeAllEffects());
+                napalmAreas = [];
+                
+                // Clean up scorch marks
+                napalmScorchMarks.forEach(mark => scene.remove(mark));
+                napalmScorchMarks = [];
+            }
+
+            // Now add the Napalm class for ground fire effect
+            let napalmAreas = [];
+            let napalmScorchMarks = [];
+
+            class Napalm {
+                constructor(position, radius = 25) {
+                    this.position = position.clone();
+                    this.position.y = 0.1; // Just above ground
+                    this.radius = radius;
+                    this.startTime = Date.now();
+                    this.duration = 3000; // 3 seconds total
+                    this.lastDamageTime = 0;
+                    this.damageInterval = 300; // Apply damage less frequently (300ms)
+                    this.damagePerSecond = 15;
+                    this.flames = [];
+                    this.isRemoved = false;
+                                        
+                    // Create a single ground fire circle
+                    const poolGeometry = new THREE.CircleGeometry(this.radius, 16); // Lower resolution
+                    const poolMaterial = new THREE.MeshBasicMaterial({
+                        color: 0xff3300,
+                        transparent: true,
+                        opacity: 0.5,
+                        depthWrite: false
+                    });
+                    
+                    this.firePool = new THREE.Mesh(poolGeometry, poolMaterial);
+                    this.firePool.position.copy(this.position);
+                    this.firePool.rotation.x = -Math.PI / 2; // Flat on ground
+                    
+                    // Track birth time and lifetime for fading
+                    this.firePool.birthTime = Date.now();
+                    this.firePool.lifetime = this.duration;
+                    
+                    scene.add(this.firePool);
+                    napalmScorchMarks.push(this.firePool);
+                    
+                    // OPTIMIZATION: Use fewer flames
+                    const flameCount = Math.min(8, Math.floor(this.radius * 0.5)); // Far fewer flames
+
+                    // Add just a few flames for visual effect
+                    for (let i = 0; i < flameCount; i++) {
+                        const angle = Math.random() * Math.PI * 2;
+                        const distance = Math.random() * this.radius * 0.8;
+                        const flameX = this.position.x + Math.cos(angle) * distance;
+                        const flameZ = this.position.z + Math.sin(angle) * distance;
+                        
+                        // Create simplified flame
+                        this.createSimpleFlame(
+                            new THREE.Vector3(flameX, this.position.y, flameZ),
+                            this.startTime,
+                            this.duration
+                        );
+                    }
+                    
+                    // Just one light for the whole fire
+                    this.light = new THREE.PointLight(0xff5500, 2, this.radius * 2);
+                    this.light.position.copy(this.position);
+                    this.light.position.y += 1;
+                    scene.add(this.light);
+                    
+                    // Add to the napalm areas list
+                    napalmAreas.push(this);
+                }
+                
+                createSimpleFlame(position, startTime, duration) {
+                    const size = 3 + Math.random() * 2;
+                    const flameGeometry = new THREE.PlaneGeometry(size, size * 1.5);
+                    const flameMaterial = new THREE.MeshBasicMaterial({
+                        color: new THREE.Color(1, 0.5 + Math.random() * 0.5, 0),
+                        transparent: true,
+                        opacity: 0.7,
+                        side: THREE.DoubleSide,
+                        depthWrite: false
+                    });
+                    
+                    const flame = new THREE.Mesh(flameGeometry, flameMaterial);
+                    flame.position.copy(position);
+                    flame.rotation.y = Math.random() * Math.PI * 2;
+                    
+                    // IMPORTANT: Use the same timing parameters as the parent napalm
+                    flame.userData = {
+                        speed: 0.05 + Math.random() * 0.05,
+                        height: position.y,
+                        startTime: startTime,
+                        duration: duration
+                    };
+                    
+                    scene.add(flame);
+                    this.flames.push(flame);
+                }
+                
+                update() {
+                    if (this.isRemoved) return false;
+
+                    const now = Date.now();
+                    const elapsed = now - this.startTime;
+                    const progress = elapsed / this.duration;
+                    
+                    // IMPORTANT: Make sure we properly remove when duration is over
+                    if (progress >= 1) {
+                        this.removeAllEffects();
+                        return false;
+                    }
+                    
+                    // Update flames with the same progress calculation
+                    this.flames.forEach(flame => {
+                        flame.rotation.y += 0.05;
+                        flame.position.y = flame.userData.height + Math.sin(now * 0.01) * flame.userData.speed;
+                        
+                        // Ensure all flames fade out based on the main napalm progress
+                        if (progress > 0.5) {
+                            flame.material.opacity = 0.7 * (1 - (progress - 0.5) * 2);
+                        }
+                    });
+                    
+                    // Update fire pool opacity
+                    this.firePool.material.opacity = 0.5 * (1 - progress);
+                    
+                    // Update light intensity
+                    this.light.intensity = 2 * (1 - progress);
+                    
+                    // Apply damage to targets at a slower rate
+                    if (now - this.lastDamageTime > this.damageInterval) {
+                        this.damageTargetsInFire();
+                        this.lastDamageTime = now;
+                    }
+                    
+                    return true;
+                }
+                
+                damageTargetsInFire() {
+                    const damagePerTick = this.damagePerSecond * (this.damageInterval / 1000);
+                    
+                    targets.forEach(target => {
+                        if (target.alive) {
+                            // Calculate distance to napalm center
+                            const distance = new THREE.Vector2(
+                                target.position.x - this.position.x,
+                                target.position.z - this.position.z
+                            ).length();
+                            
+                            // If inside the fire radius
+                            if (distance <= this.radius) {
+                                // Apply damage
+                                target.takeDamage(damagePerTick);
+                                
+                                // Simple visual effect - just tint the material
+                                if (target.mesh.material && !target.fireTint) {
+                                    target.mesh.material.emissive = new THREE.Color(0.3, 0.1, 0);
+                                    target.mesh.material.needsUpdate = true;
+                                    target.fireTint = true;
+                                    
+                                    setTimeout(() => {
+                                        if (target.alive && target.mesh.material) {
+                                            target.mesh.material.emissive = new THREE.Color(0, 0, 0);
+                                            target.mesh.material.needsUpdate = true;
+                                            target.fireTint = false;
+                                        }
+                                    }, 200);
+                                }
+                            }
+                        }
+                    });
+                }
+                
+                removeAllEffects() {
+                    // CRITICAL: Make sure we remove EVERYTHING
+                    this.flames.forEach(flame => {
+                        scene.remove(flame);
+                    });
+                    
+                    scene.remove(this.light);
+                    
+                    // Clear references
+                    this.flames = [];
+                    this.light = null;
+                    
+                    // Remove from napalm areas list
+                    const index = napalmAreas.indexOf(this);
+                    if (index !== -1) {
+                        napalmAreas.splice(index, 1);
+                    }
+                }
+            }
+
+            // Add this to your animation loop to fade scorch marks over time
+            function updateScorchMarks() {
+                const now = Date.now();
+                
+                // Use for loop instead of forEach for safer removal during iteration
+                for (let i = scorchMarks.length - 1; i >= 0; i--) {
+                    const scorch = scorchMarks[i];
+                    const elapsed = now - scorch.birthTime;
+                    const progress = elapsed / scorch.lifetime;
+                    
+                    if (progress >= 1) {
+                        // Remove fully faded scorch marks
+                        scene.remove(scorch);
+                        scorchMarks.splice(i, 1);
+                    } else {
+                        // Start fading out immediately
+                        scorch.material.opacity = 0.5 * (1 - progress);
+                    }
+                }
+            }
+
+            // Update napalm scorch marks separately from regular scorch marks
+            function updateNapalmScorchMarks() {
+                const now = Date.now();
+                
+                for (let i = napalmScorchMarks.length - 1; i >= 0; i--) {
+                    const mark = napalmScorchMarks[i];
+                    const elapsed = now - mark.birthTime;
+                    const progress = elapsed / mark.lifetime;
+                    
+                    if (progress >= 1) {
+                        // Remove fully faded napalm scorch marks
+                        scene.remove(mark);
+                        napalmScorchMarks.splice(i, 1);
+                    } else {
+                        // Fade out
+                        mark.material.opacity = 0.5 * (1 - progress);
+                    }
+                }
+            }
+            
+            // Create initial targets
+            function createTargets() {
+                // Buildings (static targets)
+                for (let i = 0; i < BUILDING_COUNT; i++) {
+                    const x = (Math.random() - 0.5) * (GROUND_SIZE - 40);
+                    const z = (Math.random() - 0.5) * (GROUND_SIZE - 40);
+                    targets.push(new Target(true, new THREE.Vector3(x, 0, z)));
+                }
+                
+                // Terrorists (mobile targets)
+                for (let i = 0; i < TERRORIST_COUNT; i++) {
+                    const x = (Math.random() - 0.5) * (GROUND_SIZE - 20);
+                    const z = (Math.random() - 0.5) * (GROUND_SIZE - 20);
+                    targets.push(new Target(false, new THREE.Vector3(x, 0, z)));
+                }
+            }
+            
+            // Damage nearby targets
+            function damageNearbyTargets(position) {
+                const BLAST_RADIUS = 50;
+                const MAX_DAMAGE = 75;
+                let hitCount = 0;
+                
+                targets.forEach(target => {
+                    if (!target.alive) return;
+                    
+                    const distance = position.distanceTo(target.position);
+                    if (distance <= BLAST_RADIUS) {
+                        // Calculate damage based on distance
+                        const damagePercent = 1 - (distance / BLAST_RADIUS);
+                        const damage = MAX_DAMAGE * damagePercent;
+                        const wasKilled = target.takeDamage(damage);
+                        
+                        if (wasKilled) {
+                            hitCount++;
+                        }
+                    }
+                });
+                
+                // Bonus points for multiple kills
+                if (hitCount > 1) {
+                    updateScore(hitCount * 5); // Bonus
+                }
+            }
+            
+            // Update score display
+            function updateScore(points) {
+                score += points;
+                document.getElementById('score-display').textContent = `Score: ${score}`;
+            }
+            
+            // Handle mouse click
+            function onMouseClick(event) {
+                if (event.button !== 0) return; // Left click only
+                
+                // Raycast to find where on the ground plane the user clicked
+                const raycaster = new THREE.Raycaster();
+                raycaster.setFromCamera(mousePosition, camera);
+                
+                const intersects = raycaster.intersectObject(ground);
+                if (intersects.length > 0) {
+                    const targetPoint = intersects[0].point;
+                    
+                    // Create new aircraft targeting this position
+                    const aircraft = new Aircraft(targetPoint);
+                    aircrafts.push(aircraft);
+                    
+                    // Show crosshair animation
+                    const crosshair = document.getElementById('crosshair');
+                    crosshair.style.display = 'block';
+                    crosshair.style.left = `${event.clientX}px`;
+                    crosshair.style.top = `${event.clientY}px`;
+                    
+                    setTimeout(() => {
+                        crosshair.style.display = 'none';
+                    }, 1000);
+                }
+            }
+            
+            // Track mouse position
+            function onMouseMove(event) {
+                mousePosition.x = (event.clientX / window.innerWidth) * 2 - 1;
+                mousePosition.y = -(event.clientY / window.innerHeight) * 2 + 1;
+            }
+            
+            // Handle window resize
+            function onWindowResize() {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            }
+            
+            // Animation loop
+            function animate() {
+                requestAnimationFrame(animate);
+                
+                // Update targets
+                targets.forEach(target => {
+                    target.update();
+                    
+                    // Handle falling buildings
+                    if (!target.alive && target.isStatic && target.fallDirection) {
+                        target.fallSpeed += 0.001;
+                        target.mesh.rotateOnAxis(target.fallRotationAxis, target.fallSpeed);
+                        
+                        // Stop rotation at a certain point
+                        if (target.mesh.rotation.x > Math.PI / 2 || 
+                            target.mesh.rotation.z > Math.PI / 2) {
+                            target.fallDirection = null;
+                        }
+                    }
+                });
+                
+                // Update explosions
+                for (let i = explosions.length - 1; i >= 0; i--) {
+                    if (!explosions[i].update()) {
+                        explosions.splice(i, 1);
+                    }
+                }
+                
+                // Update aircrafts
+                for (let i = aircrafts.length - 1; i >= 0; i--) {
+                    if (!aircrafts[i].update()) {
+                        // Aircraft was removed
+                    }
+                }
+                
+                // Update bombs
+                for (let i = bombs.length - 1; i >= 0; i--) {
+                    if (!bombs[i].update()) {
+                        // Bomb exploded
+                    }
+                }
+    
+                // Update napalm areas
+                for (let i = napalmAreas.length - 1; i >= 0; i--) {
+                    if (!napalmAreas[i].update()) {
+                        // If update returns false, it's been removed
+                        napalmAreas.splice(i, 1);
+                    }
+                }
+
+                // Update scorch marks
+                updateScorchMarks();
+
+                // Update napalm scorch marks
+                updateNapalmScorchMarks();
+
+                // Add this right before rendering:
+                updateRenderOrder();
+                
+                renderer.render(scene, camera);
+            }
+            
+            // Load models first, then initialize game
+            Promise.resolve(loadModels())
+                .then(() => {
+                    // Set up bombing type radio buttons
+                    const bombTypeRadios = document.getElementsByName('bomb-type');
+                    bombTypeRadios.forEach(radio => {
+                        radio.addEventListener('change', function() {
+                            bombingType = this.value;
+                        });
+                    });
+                    
+                    // Initialize game
+                    createTargets();
+                    document.addEventListener('mousemove', onMouseMove, false);
+                    document.addEventListener('mousedown', onMouseClick, false);
+                    window.addEventListener('resize', onWindowResize, false);
+                    animate();
+                    
+                    console.log("Game initialized successfully!");
+                })
+                .catch(error => {
+                    console.error("Error initializing game:", error);
+                });
+        });
+    </script>
+</body>
+</html>

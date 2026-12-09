@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprite Engine Bench</title>
+<link rel="icon" href="data:,">
+<style>
+  html, body { margin: 0; height: 100%; background: #1a1714; color: #e8e2d8; font: 12px/1.35 Consolas, monospace; overflow: hidden; }
+  #view { position: fixed; inset: 0; }
+  #view canvas { display: block; width: 100%; height: 100%; }
+  .lbl { position: fixed; transform: translate(-50%, 0); white-space: nowrap; pointer-events: none;
+         color: #fff; text-shadow: 0 0 3px #000, 0 0 2px #000; font-size: 11px; text-align: center; }
+  .lbl b { color: #ffd38a; font-weight: normal; }
+  .lbl.head { font-size: 13px; color: #9fd0ff; transform: translate(-50%, -100%); }
+  #info { position: fixed; left: 8px; top: 6px; background: rgba(0,0,0,0.6); padding: 6px 8px; border-radius: 4px; max-width: 52ch; }
+  #info .bad { color: #ff7a6a; } #info .ok { color: #8fe08f; }
+  #keys { position: fixed; right: 8px; top: 6px; background: rgba(0,0,0,0.6); padding: 6px 8px; border-radius: 4px; text-align: right; }
+  #inset { position: fixed; right: 8px; bottom: 8px; border: 1px solid #9fd0ff; pointer-events: none; }
+  #inset span { position: absolute; left: 4px; top: 2px; color: #9fd0ff; text-shadow: 0 0 3px #000; }
+  #inset i { position: absolute; bottom: 2px; color: #ffd38a; font-style: normal; text-shadow: 0 0 3px #000; transform: translate(-50%, 0); }
+</style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head>
+<body>
+<div id="view"></div>
+<div id="labels"></div>
+<div id="inset"><span>NEAR FADE (close camera, w 2)</span></div>
+<div id="info">loading…</div>
+<div id="keys">Space pause · ←/→ step · H HDR on/off · Q HIGH/LOW · S stress 3000<br>
+URL: ?t=1.2 &amp;hdr=0 &amp;q=LOW &amp;stress=1 &amp;engine=stub &amp;textures=stub</div>
+<script type="module">
+// sprites-bench.html — a fixed-camera test page for js/vfx/sprites.js (SPRITES, SPEC 2.6 / 3.10).
+// Every mode, blend and per-pixel feature is laid out in labelled panels; the inset (lower right)
+// renders a second pass with a close camera for the near fade; the stress test adds 3000 sprites
+// (2048 VOLUME + 952 SPARK). Time is virtual (t advances 1/60 s per frame, or is fixed with ?t=),
+// so a capture is reproducible. tools/harness/perf.mjs --bench <png> captures it.
+import * as C from '../js/vfx/common.js';
+
+const qs = new URLSearchParams(location.search);
+const ENGINE = { stub: '../js/vfx/stubs/sprites0.js' }[qs.get('engine')] || '../js/vfx/sprites.js';
+const TEXTURES = { stub: '../js/vfx/stubs/textures0.js' }[qs.get('textures')] || '../js/vfx/textures.js';
+const state = { t: qs.has('t') ? Number(qs.get('t')) : 0.6, paused: qs.has('t'), hdr: qs.get('hdr') !== '0',
+                quality: qs.get('q') === 'LOW' ? 'LOW' : 'HIGH', stress: qs.get('stress') === '1', errors: [] };
+window.__bench = { ready: false, state };
+window.addEventListener('error', e => state.errors.push(String(e.message)));
+
+const W = () => window.innerWidth, H = () => window.innerHeight;
+const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: true });
+renderer.setPixelRatio(1);
+renderer.setSize(W(), H());
+document.getElementById('view').appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0.30, 0.27, 0.24);
+const camera = new THREE.PerspectiveCamera(30, W() / H(), 2, 5000);
+camera.position.set(0, 228, 300);
+camera.lookAt(0, 4, 2);
+camera.updateMatrixWorld();
+// the inset's close camera: looks along -z at a spot far from the stage
+const NEAR0 = new THREE.Vector3(0, 40, 600);
+const camNear = new THREE.PerspectiveCamera(70, 1.6, 0.5, 5000);
+camNear.position.copy(NEAR0); camNear.lookAt(NEAR0.x, NEAR0.y, NEAR0.z - 10); camNear.updateMatrixWorld();
+
+// ---- the stage: a sand checker ground, a bright and a dark backdrop (unlit, display-referred)
+{
+  const cv = document.createElement('canvas'); cv.width = cv.height = 64;
+  const g = cv.getContext('2d');
+  for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
+    g.fillStyle = (x + y) & 1 ? 'rgb(120,100,78)' : 'rgb(104,86,66)'; g.fillRect(x * 8, y * 8, 8, 8);
+  }
+  const tex = new THREE.CanvasTexture(cv); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(60, 60);
+  tex.magFilter = THREE.NearestFilter;
+  scene.add(new THREE.Mesh(new THREE.PlaneGeometry(1600, 1600).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: tex })));
+  const box = (x, y, z, w, h, d, c) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({ color: new THREE.Color(...c) })); m.position.set(x, y, z); scene.add(m); };
+  box(-58, 15, -86, 44, 30, 2, [0.85, 0.82, 0.76]);   // BLEND: bright backdrop
+  box(-14, 15, -86, 44, 30, 2, [0.07, 0.06, 0.05]);   // BLEND: dark backdrop
+  box(NEAR0.x, NEAR0.y, NEAR0.z - 40, 60, 40, 1, [0.55, 0.5, 0.45]);   // inset backdrop
+}
+
+// ---- labels (DOM, placed by projection)
+const label = []; const labelsEl = document.getElementById('labels');
+function addLabel(x, y, z, html, head = false) { const el = document.createElement('div'); el.className = 'lbl' + (head ? ' head' : ''); el.innerHTML = html; labelsEl.appendChild(el); label.push({ p: new THREE.Vector3(x, y, z), el }); }
+function placeLabels() {
+  const v = new THREE.Vector3();
+  for (const L of label) { v.copy(L.p).project(camera); L.el.style.left = ((v.x + 1) / 2 * W()) + 'px'; L.el.style.top = ((1 - v.y) / 2 * H()) + 'px'; L.el.style.display = v.z < 1 ? '' : 'none'; }
+}
+
+// ---- engine, atlas, ramps (the timeline's rows, then each layer's own rows, as the hub merges them)
+let TL, rampRows, atlas, sprites, post = null, programs0 = 0;
+async function init() {
+  TL = await import('../js/vfx/timeline.js');
+  rampRows = TL.RAMPS.map(r => r && r.slice());
+  for (const [name, file] of [['core', '../js/vfx/impactCore.js'], ['column', '../js/vfx/billows.js'], ['aircraft', '../js/vfx/aircraftFx.js'], ['ground', '../js/vfx/groundFx.js']]) {
+    try {
+      const m = await import(file);
+      for (const [row, stops] of Object.entries(m.RAMPS || {})) {
+        const k = Number.isInteger(+row) ? +row : C.RAMP[row];
+        if (C.RAMP_OWNER[k] === name && Array.isArray(stops)) rampRows[k] = stops;
+      }
+    } catch (e) { console.warn('bench: could not read ' + file + ' RAMPS', e); }
+  }
+  const T = await import(TEXTURES);
+  atlas = await T.buildAtlas(renderer, { ramps: rampRows });
+  const E = await import(ENGINE);
+  sprites = new E.SpriteEngine({ THREE, scene, renderer, atlas, quality: state.quality, hdr: state.hdr });
+  if (state.hdr) { const P = await import('../js/core/post.js'); post = new P.Post(renderer, state.quality); post.ensure(); if (!post.hdr) { post = null; state.hdr = false; } }
+  sprites.setHdr(state.hdr);
+  // warm-up: one sprite per batch, compile, draw once
+  sprites.begin(0); const s0 = sprites.spec(); Object.assign(s0, { y: 10, a: 0.01, cell: C.CELL.GLOW });
+  for (let b = 0; b < 4; b++) sprites.put(b, s0);
+  sprites.end(camera); renderer.compile(scene, camera); draw(); sprites.clear();
+  programs0 = renderer.info.programs.length;
+  buildLabels();
+  window.__bench.ready = true;
+}
+function draw() { if (post) post.render(scene, camera); else { renderer.setRenderTarget(null); renderer.render(scene, camera); } }
+
+// ---- helpers
+const A = -64, B = 8, Cz = 70;   // the three rows (z)
+const camPos = () => camera.position;
+function rayPoint(p, along, out) {   // p moved by `along` u along the camera ray through p (+ = farther)
+  const c = camPos(), dx = p[0] - c.x, dy = p[1] - c.y, dz = p[2] - c.z, L = Math.hypot(dx, dy, dz);
+  out[0] = p[0] + dx / L * along; out[1] = p[1] + dy / L * along; out[2] = p[2] + dz / L * along; return out;
+}
+const tmp3 = [0, 0, 0];
+let DEF = null, SP = null;
+function put(batch, o) { Object.assign(SP, DEF); Object.assign(SP, o); return sprites.put(batch, SP); }
+const xyz = p => ({ x: p[0], y: p[1], z: p[2] });
+const fire = (o) => ({ cell: C.CELL.EXPLO, frames: C.CELL.EXPLO_N, frame: 6, ramp: C.RAMP.FIRE, temp: 0.95, heatK: 0.7, cover: 0.85, ...o });
+const smoke = (o) => ({ cell: C.CELL.SMOKE, r: 0.16, g: 0.14, b: 0.12, heatK: 0.8, cover: 1, ...o });
+
+function buildLabels() {
+  addLabel(-130, 42, A, 'MODES', true);
+  addLabel(-156, -3, A, 'BILLBOARD<br><b>rot 0 · 45°</b>'); addLabel(-126, -3, A + 16, 'GROUND<br><b>rot 0 · 90°</b>'); addLabel(-98, -3, A, 'AXIS<br><b>up · tilted</b>');
+  addLabel(-36, 42, A, 'BLEND: smoke / glow at cover 0 · 0.5 · 1', true);
+  addLabel(-58, -3, A - 22, 'over bright'); addLabel(-14, -3, A - 22, 'over dark');
+  addLabel(95, 50, A, 'INTERLEAVE (VOLUME back-to-front)', true);
+  addLabel(52, -3, A, '<b>fire › smoke › fire, one ray</b>'); addLabel(128, -3, A, '<b>alternating along the ray</b>');
+  addLabel(-128, 26, B, 'FLIPBOOK (EXPLO)', true);
+  addLabel(-128, -4, B, '<b>frames 0 · 8.5 · 16.5 · 24.5 · 31<br>top: animated 12 fps</b>');
+  addLabel(-52, 30, B, 'ERODE', true); addLabel(-52, -4, B, '<b>0 · 0.25 · 0.5 · 0.75</b>');
+  addLabel(32, 28, B, 'SOFT / PULL (30 u at y 8)', true); addLabel(32, -6, B, '<b>soft 0 · soft 2 · soft 2 + pull 25</b>');
+  addLabel(136, 36, B, 'RAMPS × T 0 … 1.25', true);
+  ['FIRE', 'FUME', 'SMOKE', 'SPARK', 'PEARL', 'WARP', 'TAIL', 'EMBER'].forEach((n, r) => addLabel(104, 32 - r * 4.2 - 1.4, B, n));
+  addLabel(-120, 30, Cz, 'heatK · boil (FUME)', true); addLabel(-120, -5, Cz, '<b>heatK 0 · 0.5 · 1 · 1 + boil 0.3</b>');
+  addLabel(-28, 30, Cz, 'sortBias (same depth)', true); addLabel(-28, -5, Cz, '<b>none · −6 on the smoke</b>');
+  addLabel(14, 30, Cz, 'flipbook frame blend', true); addLabel(14, -5, Cz, '<b>frame 4 · 4.5 · 5<br>(LOW: 4.5 → 5)</b>');
+  addLabel(59, 30, Cz, 'pixel floor', true); addLabel(59, -5, Cz, '<b>w 0.05 · 0.1<br>0.2 · 0.4 u</b>');
+  const ins = document.getElementById('inset');
+  for (const [k, d] of NEAR_D.entries()) { const i = document.createElement('i'); i.textContent = d + ' u'; i.style.left = (12 + k * 25) + '%'; ins.appendChild(i); }
+}
+const NEAR_D = [2, 3, 4, 6];
+
+function frameSprites(t) {
+  // MODES
+  put(C.BATCH.GLOW, { x: -162, y: 18, z: A, w: 6, h: 32, cell: C.CELL.RAY, r: 1.3, g: 0.95, b: 0.6 });
+  put(C.BATCH.GLOW, { x: -150, y: 18, z: A, w: 6, h: 32, rot: Math.PI / 4, cell: C.CELL.RAY, r: 1.3, g: 0.95, b: 0.6 });
+  put(C.BATCH.GROUND, { x: -128, y: 0, z: A + 8, w: 8, h: 26, mode: C.MODE.GROUND, rot: 0, cell: C.CELL.FIRESTREAK, r: 1.2, g: 0.6, b: 0.25, cover: 0.3 });
+  put(C.BATCH.GROUND, { x: -116, y: 0, z: A + 2, w: 8, h: 26, mode: C.MODE.GROUND, rot: Math.PI / 2, cell: C.CELL.FIRESTREAK, r: 1.2, g: 0.6, b: 0.25, cover: 0.3 });
+  put(C.BATCH.SPARK, { x: -103, y: 16, z: A, w: 3, h: 28, mode: C.MODE.AXIS, ax: 0, ay: 1, az: 0, cell: C.CELL.SPARK, ramp: C.RAMP.SPARK, temp: 0.8 });
+  put(C.BATCH.SPARK, { x: -92, y: 16, z: A, w: 3, h: 28, mode: C.MODE.AXIS, ax: 0.7071, ay: 0.7071, az: 0, cell: C.CELL.SPARK, ramp: C.RAMP.SPARK, temp: 0.8 });
+
+  // BLEND: dark smoke (top) and an orange glow (bottom) at cover 0 / 0.5 / 1, over each backdrop
+  for (let k = 0; k < 3; k++) for (const x0 of [-72, -28]) {
+    put(C.BATCH.VOLUME, { x: x0 + k * 14, y: 22, z: A - 12, w: 13, cell: C.CELL.SMOKE, r: 0.12, g: 0.10, b: 0.09, cover: k * 0.5, heatK: 0.6 });
+    put(C.BATCH.GLOW, { x: x0 + k * 14, y: 8, z: A - 12, w: 13, cell: C.CELL.GLOW, r: 1.0, g: 0.45, b: 0.1, cover: k * 0.5 });
+  }
+
+  // INTERLEAVE: far fire (big, cooler) › smoke › near fire (small, hot), centred on one camera ray
+  const P = [52, 20, A];
+  put(C.BATCH.VOLUME, fire({ ...xyz(rayPoint(P, -20, tmp3)), w: 14, temp: 1.1, frame: 2 }));    // near (put first)
+  put(C.BATCH.VOLUME, fire({ ...xyz(rayPoint(P, 20, tmp3)), w: 38, temp: 0.72, frame: 9 }));    // far
+  put(C.BATCH.VOLUME, smoke({ ...xyz(rayPoint(P, 0, tmp3)), w: 26 }));                           // middle (put last)
+  // alternating fire / smoke along the ray, fanned out sideways, put from near to far
+  for (let i = 0; i < 7; i++) {
+    const p = rayPoint([150 - i * 7, 20, A], -30 + i * 10, tmp3);
+    put(C.BATCH.VOLUME, (i & 1 ? smoke : fire)({ ...xyz(p), w: 20, frame: 4 + i * 3, temp: 0.85 }));
+  }
+
+  // FLIPBOOK: fixed frames, and one animated (blended on HIGH)
+  [0, 8.5, 16.5, 24.5, 31].forEach((f, k) => put(C.BATCH.VOLUME, fire({ x: -158 + k * 15, y: 9, z: B, w: 14, frame: f, temp: 0.9 })));
+  put(C.BATCH.VOLUME, fire({ x: -105, y: 26, z: B, w: 12, frame: (t * 12) % 32, temp: 0.9 }));
+
+  // ERODE (FUME cell)
+  [0, 0.25, 0.5, 0.75].forEach((er, k) => put(C.BATCH.VOLUME, { x: -73 + k * 14, y: 12, z: B, w: 13, cell: C.CELL.FUME + 5, ramp: C.RAMP.FUME, temp: 0.7, heatK: 0.8, cover: 0.9, erode: er }));
+
+  // SOFT / PULL: 30 u billboards at y 8
+  [[0, 0], [2, 0], [2, 25]].forEach(([soft, pull], k) => put(C.BATCH.VOLUME, fire({ x: 0 + k * 32, y: 8, z: B, w: 30, frame: 3, temp: 0.75, cover: 0.9, soft, pull })));
+
+  // RAMPS: 8 rows x 11 temperatures, hard dots
+  for (let r = 0; r < 8; r++) for (let k = 0; k <= 10; k++)
+    put(C.BATCH.GLOW, { x: 115 + k * 4.4, y: 32 - r * 4.2, z: B, w: 3.8, cell: C.CELL.DOT, ramp: r, temp: k * 0.125, cover: 0.6 });
+
+  // heatK / boil
+  [[0, 0], [0.5, 0], [1, 0], [1, 0.3]].forEach(([hk, boil], k) =>
+    put(C.BATCH.VOLUME, { x: -150 + k * 20, y: 12, z: Cz, w: 18, cell: C.CELL.FUME + 3, ramp: C.RAMP.FUME, temp: 0.75, heatK: hk, boil, cover: 0.9 }));
+
+  // sortBias: fire and smoke at the same depth; the smoke is put first; right pair: sortBias -6 on the smoke
+  for (const [x, bias] of [[-40, 0], [-16, -6]]) {
+    put(C.BATCH.VOLUME, smoke({ x: x + 3.5, y: 12, z: Cz, w: 15, sortBias: bias }));
+    put(C.BATCH.VOLUME, fire({ x: x - 3.5, y: 12, z: Cz, w: 15, temp: 1.0 }));
+  }
+
+  // flipbook frame blend: 4, 4.5, 5 (HIGH shows the mix; LOW shows frame 5 for 4.5)
+  [4, 4.5, 5].forEach((f, k) => put(C.BATCH.VOLUME, fire({ x: -2 + k * 16, y: 12, z: Cz, w: 15, frame: f, temp: 0.9 })));
+
+  // pixel floor: AXIS sparks 0.05 / 0.1 / 0.2 / 0.4 u wide (about 0.2 / 0.35 / 0.7 / 1.4 px): the thin ones
+  // are widened to 1 px and dimmed by the same factor, so all four carry light in proportion to their width
+  [0.05, 0.1, 0.2, 0.4].forEach((w, k) => put(C.BATCH.SPARK, { x: 50 + k * 6, y: 12, z: Cz, w, h: 22, mode: C.MODE.AXIS, ax: 0, ay: 1, az: 0, r: 2, g: 1.6, b: 1.0 }));
+
+  // STRESS: 2048 VOLUME + 952 SPARK in a cloud above the stage
+  if (state.stress) {
+    for (let i = 0; i < 2048; i++) {
+      const h1 = C.hash(i, 1), h2 = C.hash(i, 2), h3 = C.hash(i, 3);
+      put(C.BATCH.VOLUME, (i & 3 ? fire : smoke)({ x: -170 + 340 * h1, y: 55 + 30 * h2, z: -60 + 120 * h3, w: 4, a: 0.35, frame: i & 31, temp: 0.8 }));
+    }
+    for (let i = 0; i < 952; i++) {
+      const h1 = C.hash(i, 4), h2 = C.hash(i, 5), h3 = C.hash(i, 6);
+      put(C.BATCH.SPARK, { x: -170 + 340 * h1, y: 50 + 40 * h2, z: -60 + 120 * h3, w: 0.6, h: 3, mode: C.MODE.AXIS, ax: h1 - 0.5, ay: 1, az: h3 - 0.5, cell: C.CELL.SPARK, ramp: C.RAMP.SPARK, temp: 0.9 });
+    }
+  }
+}
+
+// the inset: smoke + fire pairs, w 2, at 2 / 3 / 4 / 6 u in front of the close camera
+function insetSprites() {
+  NEAR_D.forEach((d, k) => {
+    const x = NEAR0.x + [-0.76, -0.26, 0.24, 0.74][k] * 1.12 * d, y = NEAR0.y - 0.1 * d, z = NEAR0.z - d;
+    put(C.BATCH.VOLUME, fire({ x, y, z, w: 2, temp: 1.0, cover: 0.9 }));
+  });
+}
+
+function frame() {
+  sprites.begin(state.t);
+  frameSprites(state.t);
+  sprites.end(camera);
+  draw();
+  const st = sprites.stats(), calls = renderer.info.render.calls;
+  // inset pass: its own begin/put/end with the close camera, straight to the canvas
+  const iw = Math.round(W() * 0.22), ih = Math.round(iw / 1.6), ins = document.getElementById('inset');
+  ins.style.width = iw + 'px'; ins.style.height = ih + 'px';
+  sprites.begin(state.t); insetSprites(); sprites.end(camNear);
+  renderer.setRenderTarget(null);
+  renderer.setViewport(W() - iw - 8, 8, iw, ih); renderer.setScissor(W() - iw - 8, 8, iw, ih); renderer.setScissorTest(true);
+  renderer.autoClear = true; renderer.render(scene, camNear);
+  renderer.setScissorTest(false); renderer.setViewport(0, 0, W(), H());
+  placeLabels();
+  const inf = renderer.info, progOk = inf.programs.length === programs0;
+  document.getElementById('info').innerHTML =
+    `engine <b>${ENGINE.split('/').pop()}</b> · atlas ${atlas.cellPx}px${atlas.stub ? ' (stub)' : ''} · ${state.quality} · HDR ${state.hdr ? 'on' : 'off (uHdr 0)'}<br>` +
+    `t ${state.t.toFixed(3)} s${state.paused ? ' (paused)' : ''}${state.stress ? ' · STRESS 3000' : ''}<br>` +
+    `sprites G ${st.ground} V ${st.volume} Gl ${st.glow} S ${st.spark} · dropped ${st.dropped}<br>` +
+    `sort ${st.sortMs.toFixed(3)} ms · upload ${st.uploadMs.toFixed(3)} ms · end ${(st.endMs ?? 0).toFixed(3)} ms<br>` +
+    `programs <span class="${progOk ? 'ok' : 'bad'}">${inf.programs.length} (after warm-up ${programs0})</span>` +
+    (state.errors.length ? `<br><span class="bad">${state.errors.join('<br>')}</span>` : '');
+  window.__bench.stats = { ...st, calls, programs: inf.programs.length, programs0, t: state.t };
+}
+function loop() { requestAnimationFrame(loop); if (!state.paused) state.t += 1 / 60; frame(); }
+
+window.__bench.frame = (t) => { if (t !== undefined) state.t = t; frame(); return window.__bench.stats; };
+window.__bench.setQuality = (q) => { state.quality = q; sprites.setQuality(q); if (post) post.setQuality(q); };
+window.__bench.setStress = (on) => { state.stress = !!on; };
+window.addEventListener('keydown', e => {
+  if (e.code === 'Space') state.paused = !state.paused;
+  else if (e.code === 'ArrowRight') { state.paused = true; state.t += 1 / 60; }
+  else if (e.code === 'ArrowLeft') { state.paused = true; state.t = Math.max(0, state.t - 1 / 60); }
+  else if (e.code === 'KeyQ') window.__bench.setQuality(state.quality === 'HIGH' ? 'LOW' : 'HIGH');
+  else if (e.code === 'KeyS') state.stress = !state.stress;
+  else if (e.code === 'KeyH') { const url = new URL(location.href); url.searchParams.set('hdr', state.hdr ? '0' : '1'); location.href = url; }
+});
+window.addEventListener('resize', () => { renderer.setSize(W(), H()); camera.aspect = W() / H(); camera.updateProjectionMatrix(); if (post) post.ensure(); });
+
+init().then(() => { DEF = sprites.spec(); SP = sprites.spec(); if (qs.get('raf') === '0') frame(); else loop(); })
+      .catch(e => { state.errors.push(String(e && e.stack || e)); document.getElementById('info').textContent = 'bench failed: ' + e; console.error(e); });
+</script>
+</body>
+</html>

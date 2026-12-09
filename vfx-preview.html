@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VFX Preview — Explosion (fire + smoke column)</title>
+<style>
+    html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:Orbitron,system-ui,sans-serif}
+    #hud{position:fixed;top:12px;left:12px;color:#cfe6ff;font-size:13px;line-height:1.6;
+         background:rgba(8,20,32,.55);padding:10px 14px;border:1px solid #1d3a52;border-radius:8px;z-index:10}
+    #hud b{color:#ffb066}
+    #hud kbd{background:#16314a;border:1px solid #27506f;border-radius:4px;padding:1px 6px;font-size:12px}
+    .row{margin-top:6px}
+    button{font-family:inherit;background:#16314a;color:#cfe6ff;border:1px solid #2c6088;
+           border-radius:6px;padding:5px 10px;cursor:pointer;margin-right:6px}
+    button:hover{background:#1d4368}
+    input[type=range]{vertical-align:middle}
+</style>
+</head>
+<body>
+<div id="hud">
+    <div><b>VFX Preview</b> — không phải game, chỉ để soi hiệu ứng nổ &nbsp;<span style="color:#7dff9b">[build v4 · cột khói thẳng tâm]</span></div>
+    <div class="row"><kbd>Click trái</kbd> trên mặt đất = cho nổ tại đó · <kbd>Chuột phải kéo</kbd> = xoay · <kbd>Lăn</kbd> = zoom</div>
+    <div class="row">
+        <button id="btn-blast">💥 Nổ giữa map</button>
+        <button id="btn-auto">⏱ Auto: OFF</button>
+        scale <input id="scale" type="range" min="0.5" max="3" step="0.1" value="1"> <span id="scale-v">1.0×</span>
+    </div>
+    <div class="row" id="count" style="opacity:.7"></div>
+</div>
+
+<!-- Same Three.js build as the game -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script type="module">
+import { VFXManager } from './js/core/vfx.js?v=5';
+
+// ── Scene set up to MATCH sceneSetup.js so the preview look == in-game look ──
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x87CEEB);
+scene.fog = new THREE.Fog(0x9cc0dd, 700, 2400);
+
+const camera = new THREE.PerspectiveCamera(60, innerWidth/innerHeight, 0.1, 5000);
+const renderer = new THREE.WebGLRenderer({ antialias:true, logarithmicDepthBuffer:true, powerPreference:'high-performance' });
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+renderer.outputEncoding = THREE.sRGBEncoding;
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+document.body.appendChild(renderer.domElement);
+
+scene.add(new THREE.AmbientLight(0x404040));
+scene.add(new THREE.HemisphereLight(0xbfd8ff, 0x4a4234, 0.45));
+const sun = new THREE.DirectionalLight(0xffffff, 1); sun.position.set(100,300,200); scene.add(sun);
+scene.add(new THREE.PointLight(0xffffff, 0.8, 1000).translateY(200));
+
+// Ground + grid + a couple of reference boxes (sense of scale)
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(1000,1000),
+    new THREE.MeshLambertMaterial({ color:0x4d5547, side:THREE.DoubleSide }));
+ground.rotation.x = -Math.PI/2; scene.add(ground);
+const grid = new THREE.GridHelper(1000,20,0x0a3340,0x0a3340);
+grid.material.transparent = true; grid.material.opacity = 0.25; grid.position.y = 0.1; scene.add(grid);
+for (let i=0;i<5;i++){
+    const b = new THREE.Mesh(new THREE.BoxGeometry(18,28,18), new THREE.MeshLambertMaterial({color:0x6b6f63}));
+    b.position.set((Math.random()-0.5)*200, 14, (Math.random()-0.5)*200); scene.add(b);
+}
+
+// ── Orbit camera (matches game controls) ──
+let camR = Math.hypot(400,400), camT = 0, camP = Math.PI/4, drag = false, lx=0, ly=0;
+function place(){
+    camera.position.set(camR*Math.cos(camP)*Math.sin(camT), camR*Math.sin(camP), camR*Math.cos(camP)*Math.cos(camT));
+    camera.lookAt(0,10,0);
+}
+place();
+addEventListener('contextmenu', e=>e.preventDefault());
+addEventListener('mousedown', e=>{ if(e.button===2){drag=true;lx=e.clientX;ly=e.clientY;} });
+addEventListener('mouseup',   e=>{ if(e.button===2) drag=false; });
+addEventListener('mousemove', e=>{ if(!drag)return; camT-=(e.clientX-lx)*0.005;
+    camP=Math.min(Math.PI/2-0.05,Math.max(0.15,camP-(e.clientY-ly)*0.005)); lx=e.clientX; ly=e.clientY; place(); });
+addEventListener('wheel', e=>{ e.preventDefault(); camR=Math.min(1500,Math.max(120,camR*(1+Math.sign(e.deltaY)*0.1))); place(); }, {passive:false});
+
+// ── VFX ──
+const vfx = new VFXManager(scene);
+const scaleEl = document.getElementById('scale'), scaleV = document.getElementById('scale-v');
+scaleEl.oninput = ()=> scaleV.textContent = (+scaleEl.value).toFixed(1)+'×';
+
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+renderer.domElement.addEventListener('click', e=>{
+    ndc.set((e.clientX/innerWidth)*2-1, -(e.clientY/innerHeight)*2+1);
+    ray.setFromCamera(ndc, camera);
+    const hit = ray.intersectObject(ground)[0];
+    if (hit) vfx.explosion(hit.point, +scaleEl.value);
+});
+document.getElementById('btn-blast').onclick = ()=> vfx.explosion(new THREE.Vector3(0,0.5,0), +scaleEl.value);
+
+let auto = false, lastAuto = 0;
+document.getElementById('btn-auto').onclick = (e)=>{ auto=!auto; e.target.textContent = 'Auto: '+(auto?'ON':'OFF'); };
+
+// ── Loop: drive vfx exactly like game.js (vfx.now in seconds, then update(dt)) ──
+const countEl = document.getElementById('count');
+let last = performance.now(), clock = 0;
+function frame(t){
+    requestAnimationFrame(frame);
+    let dt = (t-last)/1000; if (dt>0.1) dt=0.1; last = t;
+    clock += dt;
+    vfx.now = clock;
+    if (auto && t-lastAuto > 2200){ lastAuto = t;
+        vfx.explosion(new THREE.Vector3((Math.random()-0.5)*260, 0.5, (Math.random()-0.5)*260), +scaleEl.value);
+    }
+    vfx.update(dt);
+    countEl.textContent = `fire pts ${vfx.fire.capacity} · smoke pts ${vfx.smoke.capacity} · 2 draw calls`;
+    renderer.render(scene, camera);
+}
+requestAnimationFrame(frame);
+addEventListener('resize', ()=>{ camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth,innerHeight); });
+</script>
+</body>
+</html>
