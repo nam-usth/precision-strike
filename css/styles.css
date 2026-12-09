@@ -46,6 +46,7 @@ button { font-family: var(--ui); color: inherit; background: none; border: 0; cu
     backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
 }
 .hud-top, .side, .hud-bottom, #status, #perf { position: fixed; z-index: 10; }
+.hud-top { z-index: 12; }   /* the settings menu drops over the side panels */
 .card h3 {
     display: flex; align-items: center; justify-content: space-between; gap: 8px;
     font: 700 12px var(--title); letter-spacing: 1.5px; text-transform: uppercase; color: #e9f6ff;
@@ -101,7 +102,9 @@ input:checked + .switch::before { transform: translateX(18px); background: var(-
 
 /* ------------------------------------------------------------ side panels */
 /* Folded: the title and the current choice. Hover or keyboard focus opens the whole list. */
-.side { top: 92px; width: 228px; padding: 10px; }
+.side { top: 92px; width: 228px; padding: 10px; transition: opacity 0.15s, transform 0.15s; }
+/* the ordnance panel steps aside while the settings menu (which opens over it) is open */
+body.menu-open .side.right { opacity: 0; transform: translateX(16px); pointer-events: none; }
 .side.left { left: 12px; }
 .side.right { right: 12px; }
 .opt {

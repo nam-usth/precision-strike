@@ -273,6 +273,7 @@ export class Game {
         if (!menu) return;
         menu.hidden = !open;
         gear.setAttribute('aria-expanded', open);
+        document.body.classList.toggle('menu-open', open);
         if (open) this._syncSettings();
     }
     // The settings menu's segmented buttons show the current values.
