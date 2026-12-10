@@ -1,3 +1,32 @@
+# CHANGES — Water, grass, trees, smoke; the nuke blows debris and boils lakes (2026-12-10)
+
+- **Water** (`ground.js patchCampusGround`): the campus slab's lakes were pale blue pixels of its baked
+  texture. A mask is built from that texture at load (`campus.groundMask`: water blurred 2 px and 9 px, lawn),
+  and the slab's shader draws the water: a dark teal body (shallow: the baked colour, darker), its own rippled
+  normal from two drifting reads of the noise, the sky and its clouds mirrored with a fresnel, a sun glint that
+  blooms, a lapping foam line at the shore. The mirror goes in as emission (not shadowed, not clamped).
+- **Grass**: the field's procedural grass (`ground()`: blades, two tones, worn patches, a fine slope)
+  modulates the slab's lawn, so it keeps the campus's greens from afar and shows grass close up; the
+  terrain's field now runs on past the slab instead of a flat colour (drawn after the slab, 0.4 u under it with a
+  polygon offset, so the depth test drops what the slab covers before the field's shader runs).
+- **Trees** (`campus.foliage`, `patchFoliage`): leaves a deeper, cooler green (trunks keep their
+  brown), a baked occlusion darker low in the tree and on faces turned down, and a sway in the wind
+  (`SKY.windTime`; ~0.3 m at the top of a 10 m palm).
+- **Smoke and fire** (`vfx.js`, no extra draw call): smoke puffs are cut from a tiling noise (`puffNoise`,
+  128²), each turned its own way and frayed as it ages, shaded as a lit ball (`PARTICLE_SUN`) with the sun
+  scattered off its lit side, wandering as they rise; soot over a fire is lit orange from below. Flame tongues
+  are torn by noise running up them; fireballs are broken up a little.
+- **The nuke's shock front throws the debris** (`buildings._blow`): a building it brings down has its debris
+  blown away from ground zero (30–78 u/s out, 5–22 up, weaker with distance), tumbling 3× faster; each piece
+  lands, bounces once and slides to rest. Debris and slabs now sink into the ground as they shrink away during
+  the rebuild.
+- **A nuke in a lake** leaves no scar: the water within 72 m boils away (`Terrain.dryLake`, a mud lakebed in
+  the shader, steam for 9 s), stays dry 25 s, then the lake fills back from the shore over 45 s. A bomb on the
+  dry lakebed explodes as on land (`Terrain.isDry`).
+- **Minimap camera**: the fixed wedge is now what the screen shows of the ground (`Minimap.footprint`: the four
+  corners' rays met with the ground, a trapezoid that follows zoom, pitch and yaw; a ray at the horizon stops
+  1400 u out) and the look-at point.
+
 # CHANGES — The walkway can be destroyed, sharper light (2026-12-10)
 
 - **The covered walkway is a target** (owner: it was immortal). It was scenery because its roof fills only 8% of

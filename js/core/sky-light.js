@@ -88,6 +88,7 @@ THREE.ShaderChunk.dithering_fragment = `#ifdef LIT_CLAMP
 // own hook still runs); ones its program lacks are ignored.
 export const SKY = {
     cloudTex: { value: null }, shadeDrift: { value: new THREE.Vector2() }, cloudOn: { value: 1 },
+    windTime: { value: 0 },   // s (game time mod 2048): the trees' sway (campus.js patchFoliage)
     skyZen: { value: new THREE.Color(0.36, 0.5, 0.68) }, skyHor: { value: new THREE.Color(0.62, 0.7, 0.77) },
 };
 const inject = shader => Object.assign(shader.uniforms, SKY);

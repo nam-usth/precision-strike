@@ -18,7 +18,19 @@ const U = {
     groundHD: { value: 1 }, uTime: { value: 0 },
     uDesert: { value: 0 },   // the theme: 1 desert / badlands, 0 grass (both palettes live in the one shader)
     uGrassClear: { value: Array.from({ length: CLEARINGS }, () => new THREE.Vector3(0, 0, -1)) },   // x, z, radius
+    // lakes boiled dry by a nuke (Terrain.dryLake): x, z, radius (0: none), t0; uDryT: the game time
+    uDry: { value: Array.from({ length: 4 }, () => new THREE.Vector4(0, 0, 0, 0)) }, uDryT: { value: 0 },
 };
+// A nuke in a lake (2026-12-10, owner: "the water boils away, then refills"): the water within r of ground zero
+// is gone by DRY_GROW s (a mud lakebed shows), stays gone DRY_HOLD s, then the lake fills back in from the shore
+// over DRY_REFILL s (the dry patch shrinks to nothing). dryRadius is the shader's rule (CAMPUS_FS) in JS.
+export const DRY_GROW = 2.5, DRY_HOLD = 25, DRY_REFILL = 45;
+export function dryRadius(r, age) {
+    if (age < 0) return 0;
+    if (age < DRY_GROW) return r * age / DRY_GROW;
+    if (age < DRY_GROW + DRY_HOLD) return r;
+    return r * Math.max(0, 1 - (age - DRY_GROW - DRY_HOLD) / DRY_REFILL);
+}
 
 // Ground themes (key G, through stage.setTheme): the light each returns to the stage. Only colours,
 // intensities and the sun's direction change; the field switches with the uDesert uniform.
@@ -416,6 +428,84 @@ const hooks = (fs, colour) => fs
     .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
   normal = normalize( ( viewMatrix * vec4( G.N, 0.0 ) ).xyz );`);
 
+// The campus slab (campus.glb's ground_campus, its texture baked colours) patched with the field's shading
+// (2026-12-10, owner: "realistic grass, water that mirrors the sky"). campusMask (campus.groundMask, the slab's uv):
+// r water (blurred: the shore is a ramp), g lawn, b water blurred wide (deep toward the middle of a lake).
+//   - lawn: the field's grass (blades, two tones, worn patches, its fine slope) modulates the baked colour, so
+//     the campus keeps its own greens at a distance and shows grass close up;
+//   - water: the body dark teal (shallow: the baked colour, darker), its own rippled normal from two drifting
+//     reads of the noise, the sky (and its clouds) mirrored with a fresnel, a glint of the sun that blooms, a
+//     lapping foam line at the shore. The mirror goes in as emission, so it is neither shadowed nor clamped.
+const CAMPUS_FS = /* glsl */`
+  float wpp = max( length( dFdx( vGroundW.xz ) ), length( dFdy( vGroundW.xz ) ) ) / 16.0;
+  vec4 mk = texture2D( campusMask, vUv );
+  float wat = smoothstep( 0.40, 0.62, mk.r ), lawn = mk.g * ( 1.0 - wat );
+  // boiled dry by a nuke (uDry): the lakebed shows where the water was
+  float dry = 0.0;
+  for ( int i = 0; i < 4; i++ ) {
+    if ( uDry[ i ].z <= 0.0 ) continue;
+    float age = uDryT - uDry[ i ].w, r = uDry[ i ].z;
+    float Rd = age < 0.0 ? 0.0 : age < ${DRY_GROW.toFixed(2)} ? r * age / ${DRY_GROW.toFixed(2)}
+             : r * clamp( 1.0 - ( age - ${(DRY_GROW + DRY_HOLD).toFixed(2)} ) / ${DRY_REFILL.toFixed(2)}, 0.0, 1.0 );
+    dry = max( dry, 1.0 - smoothstep( Rd - 6.0, Rd, length( vGroundW.xz - uDry[ i ].xy ) ) );
+  }
+  float bed = wat * dry;
+  wat *= 1.0 - dry;
+  Ground G = ground( vGroundW.xz / 16.0, -1.0, wpp );
+  vec3 baked = diffuseColor.rgb;
+  diffuseColor.rgb = mix( baked, baked * mix( vec3( 1.0 ), G.alb / vec3( 0.235, 0.30, 0.118 ), 0.8 ), lawn );
+  // the water's surface: two drifting ripple fields (the noise's slope channels)
+  vec2 wq = vGroundW.xz;
+  vec2 rg = ( texture2D( terrainTex, ROT1 * wq / 26.0 + vec2( 0.011, 0.004 ) * uTime ).ba * 2.0 - 1.0 ) * 0.09
+          + ( texture2D( terrainTex, ROT2 * wq / 7.5 - vec2( 0.004, -0.013 ) * uTime ).ba * 2.0 - 1.0 ) * 0.05;
+  vec3 wN = normalize( vec3( -rg.x, 1.0, -rg.y ) );
+  vec3 wV = normalize( cameraPosition - vGroundW );
+  vec3 wR = reflect( -wV, wN );
+  wR.y = abs( wR.y );
+  float wFres = 0.05 + 0.95 * pow( 1.0 - clamp( dot( wN, wV ), 0.0, 1.0 ), 5.0 );
+  vec3 wSky = mix( skyHor, skyZen, sqrt( wR.y ) );
+  float wCloud = smoothstep( 0.5, 0.78, texture2D( terrainTex, wR.xz / max( wR.y, 0.12 ) * 0.06 + shadeDrift / 480.0 ).g );
+  wSky = mix( wSky, vec3( 0.95, 0.96, 0.97 ), 0.55 * wCloud );
+  float deep = smoothstep( 0.55, 0.95, mk.b );
+  vec3 body = mix( baked * vec3( 0.62, 0.70, 0.70 ), vec3( 0.035, 0.10, 0.11 ), deep );
+  float shore = 1.0 - smoothstep( 0.0, 0.09, abs( mk.r - 0.47 ) );
+  float lap = 0.5 + 0.5 * sin( uTime * 1.3 - mk.r * 40.0 + texture2D( terrainTex, wq / 40.0 ).r * 6.0 );
+  body = mix( body, vec3( 0.72, 0.76, 0.74 ), shore * lap * 0.35 * smoothstep( 0.4, 0.7, texture2D( terrainTex, wq / 3.0 ).r ) );
+  diffuseColor.rgb = mix( diffuseColor.rgb, body, wat );
+  // the lakebed: wet dark mud, mottled, cracking paler as it dries
+  float mn = texture2D( terrainTex, wq / 11.0 ).r, cr = texture2D( terrainTex, ROT3 * wq / 2.3 ).g;
+  vec3 mud = mix( vec3( 0.13, 0.105, 0.075 ), vec3( 0.27, 0.22, 0.15 ), smoothstep( 0.3, 0.8, mn ) ) * ( 0.85 + 0.3 * smoothstep( 0.45, 0.6, cr ) );
+  diffuseColor.rgb = mix( diffuseColor.rgb, mud, bed );`;
+
+export function patchCampusGround(m, mask) {
+    m.extensions = { derivatives: true };
+    m.onBeforeCompile = sh => {
+        Object.assign(sh.uniforms, U, { campusMask: { value: mask } });
+        sh.vertexShader = 'varying vec3 vGroundW;\n' + sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+  vGroundW = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;`);
+        sh.fragmentShader = 'varying vec3 vGroundW;\nuniform sampler2D campusMask;\nuniform vec4 uDry[ 4 ];\nuniform float uDryT;\n' + sh.fragmentShader
+            .replace('#include <fog_pars_fragment>', `#include <fog_pars_fragment>
+${GROUND_FS}`)
+            .replace('#include <map_fragment>', `#include <map_fragment>
+${CAMPUS_FS}`)
+            .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+  roughnessFactor = mix( roughnessFactor, 1.0, wat );   // (the sky in the water is its own, below)`)
+            .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+  normal = normalize( mix( normal, ( viewMatrix * vec4( G.N, 0.0 ) ).xyz, lawn ) );
+  normal = normalize( mix( normal, ( viewMatrix * vec4( wN, 0.0 ) ).xyz, wat ) );`)
+            .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+  #if NUM_DIR_LIGHTS > 0
+  {
+    vec3 wL = inverseTransformDirection( directionalLights[ 0 ].direction, viewMatrix );
+    float glint = pow( max( dot( wR, wL ), 0.0 ), 700.0 ) * 9.0;
+    totalEmissiveRadiance += wat * ( ( 0.06 + 1.3 * wFres ) * wSky + glint * directionalLights[ 0 ].color * 0.45 );
+  }
+  #endif`);
+    };
+    m.customProgramCacheKey = () => 'campus-ground';
+    m.needsUpdate = true;
+}
+
 function groundMaterial() {
     const m = new THREE.MeshPhongMaterial({ color: 0x2d4a18, specular: 0x080808, shininess: 4 });   // (the colour: unused)
     m.extensions = { derivatives: true };
@@ -625,6 +715,7 @@ export class Terrain {
         this._mapSize = mapSize;
         this._rocks = [];
         this.campus = new Campus(scene, renderer);   // loads in the background; campus.ready says how it went
+        this.campus.ready.then(ok => { if (ok && this.campus.groundMesh) patchCampusGround(this.campus.groundMesh.material, this.campus.groundMask); });
         this.theme = 'grass';   // until setTheme(); the stage applies DEFAULT_THEME right after construction
         this._hi = true;
     }
@@ -680,12 +771,27 @@ export class Terrain {
         U.uTime.value = time % 2048;
         const dx = 1.1 * time, dz = .45 * time;
         SKY.shadeDrift.value.set(dx % 480, dz % 480);
+        SKY.windTime.value = time % 2048;
+        U.uDryT.value = time;
         let n = 0;
         for (const d of decals.items) {
             if (!d.mesh.visible || n >= CLEARINGS || d.u.uBurn.value <= 0) continue;
             U.uGrassClear.value[n++].set(d.mesh.position.x, d.mesh.position.z, 25 * Math.min(1, d.u.uAge.value / 0.7));
         }
         for (; n < CLEARINGS; n++) U.uGrassClear.value[n].z = -1;
+    }
+
+    // A nuke boiled the lake dry within r of (x, z) at game time t0 (dryRadius): up to 4 at once, the oldest replaced.
+    dryLake(x, z, r, t0) {
+        const D = U.uDry.value;
+        let k = D.findIndex(d => d.z <= 0 || dryRadius(d.z, t0 - d.w) <= 0 && t0 - d.w > DRY_GROW);
+        if (k < 0) { k = 0; for (let i = 1; i < D.length; i++) if (D[i].w < D[k].w) k = i; }
+        D[k].set(x, z, r, t0);
+    }
+
+    // Is (x, z) a boiled-dry lakebed at game time t?
+    isDry(x, z, t) {
+        return U.uDry.value.some(d => d.z > 0 && Math.hypot(x - d.x, z - d.y) < dryRadius(d.z, t - d.w));
     }
 
     setQuality(hi) {
@@ -708,7 +814,17 @@ export class Terrain {
         const desert = this.theme === 'desert', campus = this.theme === 'campus';
         U.uDesert.value = desert ? 1 : 0;
         // the campus brings its own ground, trees and buildings: the procedural field, grass and rocks go
-        this.mesh.visible = !campus;
+        // the campus brings its own ground, but the field runs on past its slab, in place of a plain colour: just
+        // under it, drawn after it and pushed back in depth (polygon offset), so the depth test drops every pixel
+        // of the field the slab covers before its (costly) shader runs. (Drawn first with no depth write, it was
+        // shaded under the whole campus and then painted over.)
+        const m = this.mesh.material;
+        this.mesh.visible = true;
+        this.mesh.position.y = campus ? -0.4 : 0;
+        this.mesh.renderOrder = campus ? 1 : 0;
+        m.polygonOffset = campus;
+        m.polygonOffsetFactor = campus ? 2 : 0;
+        m.polygonOffsetUnits = campus ? 8 : 0;
         for (const r of this._rocks) r.visible = !campus;
         this.campus.setVisible(campus);
         this.grass.visible = this._hi && !desert && !campus;    // SC2's badlands have no grass

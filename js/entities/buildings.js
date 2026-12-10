@@ -46,6 +46,12 @@ const CHUNKS_PER_M2 = 1 / 9, CHUNKS_MIN = 24, CHUNKS_MAX = 280;
 // building throws harder: × (top / 16)^½, at most THROWN_TALL)
 const THROWN_PER_M2 = 1 / 15, THROWN_MIN = 16, THROWN_MAX = 90;
 const THROWN_Y = [0.25, 0.9], THROWN_H = [2.5, 8], THROWN_V = [2, 9], THROWN_TALL = 1.4, THROWN_LAG = 0.25;
+// The nuke's shock front (2026-12-10, owner: "the shock wave throws the debris out, a little physics"): a building
+// it brings down has its debris blown away from ground zero instead (BLOWN_H u/s out, BLOWN_V up, × a strength
+// falling with the distance, BLOWN_FAR), spread ±BLOWN_SPREAD rad, tumbling BLOWN_SPIN × faster; it lands, bounces
+// once (BOUNCE_V of its vertical speed, BOUNCE_H of its horizontal) and slides to rest over SLIDE_S.
+const BLOWN_H = [30, 78], BLOWN_V = [5, 22], BLOWN_FAR = 170, BLOWN_SPREAD = 0.35, BLOWN_SPIN = 3;
+const BOUNCE_V = 0.28, BOUNCE_H = 0.42, SLIDE_H = 0.22, SLIDE_S = 0.6;
 const BLAST_SHAKE = [0.12, 0.45];  // camera trauma of a collapse, small building .. the tower
 const BLAST_FIRE = [24, 110];      // flame particles bursting out of the walls and roof
 const CONCRETE = [0.50, 0.48, 0.45], SOOT = [0.07, 0.065, 0.06], RUST = [0.30, 0.16, 0.10];
@@ -414,7 +420,8 @@ export class Buildings {
 
     // One bomb (game._detonate). t0: the impact's time (s), tick: the game tick it lands in.
     // damageOf: buildingRules.applyBlast's (the nuke's damage), or null (a bomb's).
-    impact(x, z, t0, tick, damageOf = null) {
+    // blast: { x, z }, ground zero of a nuke (its shock front blows the debris away), or null.
+    impact(x, z, t0, tick, damageOf = null, blast = null) {
         const before = this.list.map(b => b.hp);
         const res = applyBlast(this.list, x, z, tick, damageOf);
         for (const b of res.hits) {
@@ -428,8 +435,33 @@ export class Buildings {
             v.fellT0 = t0;
             v.bar = null;
             v.dust = false;
+            v.blown = blast ? this._blow(v, b, blast.x, blast.z) : false;
         }
         return res;
+    }
+
+    // The debris of building b blown away from ground zero (bx, bz): each piece's flight, bounce and slide (drawing
+    // only: the seed is the piece's own hash, so the same blast throws the same way). Returns true.
+    _blow(v, b, bx, bz) {
+        const f = clamp(1.25 - Math.hypot(b.cx - bx, b.cz - bz) / BLOWN_FAR, 0.35, 1);
+        v.thrown.forEach((S, k) => {
+            const q = b.index * 977 + k;
+            let dx = S.px - bx, dz = S.pz - bz;
+            const L = Math.hypot(dx, dz);
+            if (L > 0.5) { dx /= L; dz /= L; } else { const a = hash(q, 3) * Math.PI * 2; dx = Math.cos(a); dz = Math.sin(a); }
+            const a = (hash(q, 53) - 0.5) * 2 * BLOWN_SPREAD, ca = Math.cos(a), sa = Math.sin(a);
+            const ox = dx * ca - dz * sa, oz = dx * sa + dz * ca;
+            const vh = f * (BLOWN_H[0] + (BLOWN_H[1] - BLOWN_H[0]) * hash(q, 59));
+            const vy = f * (BLOWN_V[0] + (BLOWN_V[1] - BLOWN_V[0]) * hash(q, 61));
+            const rest = S.sy * 0.5;
+            const t1 = (vy + Math.sqrt(vy * vy + 2 * GRAVITY * Math.max(0, S.y0 - rest))) / GRAVITY;
+            const x1 = S.px + ox * vh * t1, z1 = S.pz + oz * vh * t1;
+            const vy2 = BOUNCE_V * Math.abs(vy - GRAVITY * t1), vh2 = BOUNCE_H * vh, t2 = 2 * vy2 / GRAVITY;
+            const x2 = x1 + ox * vh2 * t2, z2 = z1 + oz * vh2 * t2;
+            const vh3 = SLIDE_H * vh, d3 = vh3 * SLIDE_S / 2;   // decelerating evenly to rest
+            S.b = { ox, oz, vh, vy, t1, x1, z1, vy2, vh2, t2, x2, z2, vh3, rest, fx: x2 + ox * d3, fz: z2 + oz * d3 };
+        });
+        return true;
     }
 
     // One fixed tick: rebuilding (rules), fire on damaged roofs, smoke over rubble.
@@ -590,20 +622,27 @@ export class Buildings {
                         sp = S.spin * Math.max(0, land - tf);
                     } else k2 = clearing;
                     if (k2 <= 0) { this.chunks.setMatrixAt(v.chunk0 + k, hidden); continue; }
+                    y -= (1 - k2) * S.sy * 1.5;
                     _m.compose(_p.set(S.x, y, S.z), _q.setFromEuler(_e.set(S.rx + sp, S.ry, S.rz + sp * 0.6)), _s.set(S.sx * k2, S.sy * k2, S.sz * k2));
                     this.chunks.setMatrixAt(v.chunk0 + k, _m);
                 }
                 for (let k = 0; k < v.thrown.length; k++) {   // thrown out by the blast, then lying in the spill
-                    const S = v.thrown[k];
-                    let x = S.lx, y = S.yr, z = S.lz, t = S.tl, k2 = 1;
+                    const S = v.thrown[k], B = v.blown ? S.b : null;
+                    let x = B ? B.fx : S.lx, y = B ? B.rest : S.yr, z = B ? B.fz : S.lz, t = B ? B.t1 + B.t2 + SLIDE_S : S.tl, k2 = 1, spin = B ? BLOWN_SPIN : 1;
                     if (fell >= 0) {
                         t = fell - S.d;
                         if (t < 0) { this.chunks.setMatrixAt(v.thrown0 + k, hidden); continue; }
-                        if (t < S.tl) { x = S.px + S.vx * t; z = S.pz + S.vz * t; y = S.y0 + S.vy * t - 0.5 * GRAVITY * t * t; }
+                        if (B) {   // blown: the flight, one bounce, a slide to rest
+                            if (t < B.t1) { x = S.px + B.ox * B.vh * t; z = S.pz + B.oz * B.vh * t; y = S.y0 + B.vy * t - 0.5 * GRAVITY * t * t; }
+                            else if (t < B.t1 + B.t2) { const u = t - B.t1; x = B.x1 + B.ox * B.vh2 * u; z = B.z1 + B.oz * B.vh2 * u; y = B.rest + B.vy2 * u - 0.5 * GRAVITY * u * u; }
+                            else if (t < B.t1 + B.t2 + SLIDE_S) { const u = t - B.t1 - B.t2, d = B.vh3 * (u - 0.5 * u * u / SLIDE_S); x = B.x2 + B.ox * d; z = B.z2 + B.oz * d; }
+                            else t = B.t1 + B.t2 + SLIDE_S;
+                        } else if (t < S.tl) { x = S.px + S.vx * t; z = S.pz + S.vz * t; y = S.y0 + S.vy * t - 0.5 * GRAVITY * t * t; }
                         else t = S.tl;
                     } else k2 = clearing;
                     if (k2 <= 0) { this.chunks.setMatrixAt(v.thrown0 + k, hidden); continue; }
-                    _m.compose(_p.set(x, y, z), _q.setFromEuler(_e.set(S.rx + S.wx * t, S.ry, S.rz + S.wz * t)), _s.set(S.sx * k2, S.sy * k2, S.sz * k2));
+                    y -= (1 - k2) * S.sy * 1.5;   // cleared away: it shrinks and sinks into the ground
+                    _m.compose(_p.set(x, y, z), _q.setFromEuler(_e.set(S.rx + S.wx * spin * t, S.ry, S.rz + S.wz * spin * t)), _s.set(S.sx * k2, S.sy * k2, S.sz * k2));
                     this.chunks.setMatrixAt(v.thrown0 + k, _m);
                 }
                 chunksDirty = true;

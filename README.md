@@ -213,6 +213,9 @@ Ported from the author's Defense of the Dominion (`F:/Code/Applications/defense-
 - **HDR** (`js/core/post.js`): the scene renders into a float target (R11G11B10F, 4× MSAA on HIGH), then a bloom chain and a hue-preserving tone curve. Lit surfaces are clamped at 1, so only emitters bloom. MSAA switches itself off for the session if the game stays under 45 FPS.
 - **Shadows**: the sun's shadow map (4096² on HIGH) covers just the campus (`Stage.fitShadow`), about 0.2 u a texel; every building has a soft contact shadow where its walls meet the ground, which fades as it collapses (`buildings.js`, one mesh for all).
 - **Grade** (`post.js`): an S-curve on the luminance and a touch more saturation in the composite, so the hazy midtones read firmer and the hue is kept.
+- **Water and grass** (`ground.js patchCampusGround`): the campus lakes mirror the sky and its clouds through rippled water with a fresnel, a sun glint and a foam line; the lawn takes the field's procedural grass as detail; the field runs on past the campus. A nuke in a lake boils it dry (a mud bed, steam), and it refills from the shore.
+- **Trees**: deeper greens with baked occlusion, swaying in the wind.
+- **Smoke and fire** (`vfx.js`): noise-cut, sun-lit smoke puffs that fray as they age, soot lit orange from below by its fire, flickering flame tongues; still one draw call per particle system.
 - **Light** (`js/core/sky-light.js`): a low sun with long shadows, drifting cloud shadows, ambient by which way a surface faces, the sky mirrored on polished surfaces, fog by distance from the map's centre.
 - **Terrain** (`js/core/ground.js`): the field is drawn by a shader from three tiling maps and runs on into the fog; 3D grass tufts; instanced chiselled boulders kept clear of the army's posts.
 - **Fighter materials** (`js/core/assets.js`): DXT5nm normal maps with Z rebuilt, and the diffuse alpha as a team-colour mask.

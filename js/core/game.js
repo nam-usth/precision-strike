@@ -503,7 +503,7 @@ export class Game {
         const t0 = this._simTime + frac * TICK;
         const n = this._impactCount++;
         // in a lake: a column of water and waves instead of the fireball, the fire column and the scorch mark
-        const wet = !!(this.splashes?.ok && this.campus.isWater(x, z));
+        const wet = !!(this.splashes?.ok && this.campus.isWater(x, z)) && !this.stage.terrain.isDry?.(x, z, t0);   // (not a lakebed a nuke boiled dry)
         const ev = this.fx && !wet ? this.fx.impact({ x, z, t0, squad: bomb.squad || null }) : null;
         if (wet) this.splashes.add(x, z, t0);
         else { this.plumes?.add(x, z, t0); this.treeFires?.ignite(x, z, t0); }
@@ -575,7 +575,7 @@ export class Game {
             buildings: this.buildings ? this.buildings.list : [],
             units: this.army ? this.army.units.map(u => ({ x: u.x, z: u.z, alive: u.alive, car: u.type !== 'trooper' })) : [],
             aims: this._liveAims,
-            cam: { x: this.stage._tx, z: this.stage._tz, theta: this.stage._theta },
+            cam: { x: this.stage._tx, z: this.stage._tz, camera: this.stage.camera },
         });
     }
 

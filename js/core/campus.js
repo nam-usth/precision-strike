@@ -49,7 +49,6 @@ const SECTION_MIN_AREA = 120; // u²: ... a piece with less roof than this joins
 // nearest the middle of each of these building groups of scene.json, in the plaza's walkable area.
 const HOTSPOT_GROUPS = Object.freeze(['Courtyard buildings', 'Central buildings', 'Villas', 'Academic row', 'Dormitories']);
 const GATE_EDGE = 14, GATE_JOIN = 40;   // u: entrances are paved cells this close to the zone's edge, grouped
-const BEYOND_SHADE = 0.8;    // the plain past the slab: the slab's lawn colour, darker, so the campus edge reads
 // The export's textures are baked colours, already what the eye should see in the sun. The campus theme's
 // light on a sunlit flat surface sums to about 1.94 (sun 1.45 x 0.743 + ambient 0.8 x the sky-facing 1.07,
 // ground.js THEMES.campus), so albedos are divided by it: sunlit ground shows the texture as baked, shade
@@ -58,6 +57,80 @@ const ALBEDO = 1 / 1.94, TREE_ALBEDO = 0.8;
 const DIR = 'assets/campus/';
 
 const toDisplay = c => Math.pow(Math.max(0, c), 1 / 2.2);
+
+// The trees' baked colours (an olive (0.36, 0.39, 0.25) on average, lime in the sun) made more like foliage
+// (2026-12-10, owner: "nicer trees"): leaves (green at least as strong as red) turn a deeper, cooler green;
+// trunks keep their brown. And a baked occlusion: darker low in the tree (FOLIAGE_AO at the foot, 1 at the top)
+// and on faces turned down, so a crown reads round.
+const LEAF = [0.64, 0.87, 0.66], FOLIAGE_AO = 0.55;
+function foliage(c, geo) {
+    const p = geo.attributes.position, n = geo.attributes.normal;
+    let y0 = Infinity, y1 = -Infinity;
+    for (let i = 0; i < p.count; i++) { y0 = Math.min(y0, p.getY(i)); y1 = Math.max(y1, p.getY(i)); }
+    const h = Math.max(1e-3, y1 - y0);
+    for (let i = 0; i < p.count; i++) {
+        const k = i * 3, leaf = c[k + 1] >= c[k] * 0.95;
+        const up = (p.getY(i) - y0) / h, f = FOLIAGE_AO + (1 - FOLIAGE_AO) * Math.sqrt(up);
+        const down = n ? 0.82 + 0.18 * (0.5 + 0.5 * n.getY(i)) : 1;
+        for (let j = 0; j < 3; j++) c[k + j] *= (leaf ? LEAF[j] : 1) * f * down;
+    }
+}
+
+// The leaves move in the wind (tree material, vertex shader): each tree its own phase (from its position), the
+// sway growing with the square of the height above its foot (a 10 m palm's top moves ~0.3 m), two slow
+// frequencies. (Its shadow does not sway: the depth material is the plain one.)
+function patchFoliage(m) {
+    m.onBeforeCompile = sh => {
+        sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+  #ifdef USE_INSTANCING
+  {
+    vec2 tp = instanceMatrix[ 3 ].xz;
+    float ph = dot( tp, vec2( 0.13, 0.07 ) ), hh = max( transformed.y, 0.0 );
+    float sw = 0.0032 * hh * hh;
+    transformed.x += sw * ( sin( windTime * 1.1 + ph ) + 0.4 * sin( windTime * 2.7 + ph * 1.7 ) );
+    transformed.z += sw * 0.6 * sin( windTime * 0.9 + ph * 1.3 );
+  }
+  #endif`);
+        sh.vertexShader = 'uniform float windTime;\n' + sh.vertexShader;
+    };
+    m.customProgramCacheKey = () => 'foliage';
+}
+
+// The slab texture's classes as a texture on the slab's uv (ground.js patchCampusGround): r water blurred by
+// MASK_BLUR[0] px (the shore a ramp), g lawn (MASK_BLUR[1]), b water blurred by MASK_BLUR[2] (deep in the middle
+// of a lake). Water, paved and footpath: the walking grid's colour rules (_buildNav); lawn is the rest of the slab.
+const MASK_BLUR = [2, 1, 9];
+function groundMask({ px, W, H }) {
+    const layer = (test, blur) => {
+        const c = document.createElement('canvas');
+        c.width = W; c.height = H;
+        const g = c.getContext('2d'), img = g.createImageData(W, H);
+        for (let o = 0; o < px.length; o += 4) {
+            const v = test(px[o], px[o + 1], px[o + 2]) ? 255 : 0;
+            img.data[o] = img.data[o + 1] = img.data[o + 2] = v; img.data[o + 3] = 255;
+        }
+        g.putImageData(img, 0, 0);
+        const out = document.createElement('canvas');
+        out.width = W; out.height = H;
+        const g2 = out.getContext('2d');
+        g2.filter = `blur(${blur}px)`;
+        g2.drawImage(c, 0, 0);
+        return g2.getImageData(0, 0, W, H).data;
+    };
+    const water = (r, g, b) => b > 200 && b > r + 25 && b > g + 5;
+    const lawn = (r, g, b) => {
+        const lo = Math.min(r, g, b), hi = Math.max(r, g, b);
+        return hi >= 40 && !water(r, g, b) && !(lo > 175 && hi - lo < 30) && !(r > 160 && r > g && g > b && r - b > 30);
+    };
+    const R = layer(water, MASK_BLUR[0]), G = layer(lawn, MASK_BLUR[1]), B = layer(water, MASK_BLUR[2]);
+    const data = new Uint8Array(W * H * 4);
+    for (let o = 0; o < data.length; o += 4) { data[o] = R[o]; data[o + 1] = G[o]; data[o + 2] = B[o]; data[o + 3] = 255; }
+    const t = new THREE.DataTexture(data, W, H, THREE.RGBAFormat);
+    t.flipY = false;   // (as the export's map: row 0 is v = 0)
+    t.magFilter = t.minFilter = THREE.LinearFilter;
+    t.needsUpdate = true;
+    return t;
+}
 
 // the campus viewer's PRNG (main.js), so the trees grow the same as there
 function mulberry32(seed) {
@@ -178,19 +251,10 @@ export class Campus {
         this.root.add(gltf.scene);
         this._slab = this._slabTriangles(ground);
         const groundPx = this._groundPixels(ground);
-
-        // past the slab: a plain of the lawn's colour (the median of the slab's texture), a little darker
-        const lawn = groundPx ? groundPx.lawn : [0.40, 0.52, 0.27];
-        const beyond = new THREE.Mesh(new THREE.PlaneGeometry(400000, 400000).rotateX(-Math.PI / 2),
-            new THREE.MeshLambertMaterial({ color: new THREE.Color(lawn[0], lawn[1], lawn[2]).multiplyScalar(ALBEDO * BEYOND_SHADE) }));
-        beyond.position.y = -0.15 - this.root.position.y;   // just under the slab, in the campus frame
-        beyond.receiveShadow = true;
-        // drawn first and writing no depth: it lies only 0.15 u under the slab, and its huge triangles' depth is not
-        // exact enough to stay behind it (from 340 u and more it hid the campus ground, 2026-12-08); this way nothing
-        // can ever be hidden by it
-        beyond.renderOrder = -10;
-        beyond.material.depthWrite = false;
-        this.root.add(beyond);
+        // the slab's shading (ground.js patchCampusGround): where its texture shows water and lawn. Past the slab
+        // the terrain's field runs on (ground.js _applyTheme), drawn first and writing no depth
+        this.groundMesh = ground;
+        this.groundMask = groundPx ? groundMask(groundPx) : null;
 
         this.meta = meta;
         this._trees = trees;
@@ -600,6 +664,7 @@ export class Campus {
                 const scale = col.normalized ? (col.array instanceof Uint8Array ? 255 : col.array instanceof Uint16Array ? 65535 : 1) : 1;
                 const out = new Float32Array(col.count * 3);
                 for (let i = 0; i < col.count; i++) for (let c = 0; c < 3; c++) out[i * 3 + c] = toDisplay(col.array[i * col.itemSize + c] / scale);
+                foliage(out, geo);
                 geo.setAttribute('color', new THREE.BufferAttribute(out, 3));
             }
             (t[m[1]] ??= [])[+m[2]] = geo;
@@ -616,6 +681,7 @@ export class Campus {
         if (!this._trees || this._treeMeshes.length) return { planted: 0, cleared: 0 };
         const protos = this._protoTable();
         const real = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, color: new THREE.Color(TREE_ALBEDO, TREE_ALBEDO, TREE_ALBEDO) });
+        patchFoliage(real);
         const simple = new THREE.MeshLambertMaterial({ vertexColors: true, color: new THREE.Color(TREE_ALBEDO, TREE_ALBEDO, TREE_ALBEDO) });
         const fallback = {}, m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
         const up = new THREE.Vector3(0, 1, 0), tint = new THREE.Color();

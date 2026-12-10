@@ -348,6 +348,9 @@ const NB_INRUSH = _nbBirths([[1533, 0], [1540, 200], [3100, 200], [3110, 0]]), N
 const MAX_BLASTS = 3;   // sprite capacity: three blasts at once (a launch every 8 s, a blast lives 13 s)
 const SKY_Y = 30 * S, FALL_AT = 0.4, SLANT = 0.55, TRAIL_FADE = 0.5, WARN_S = WARN_TICKS / 60;
 const LIGHT_DUR = 4;
+// In a lake (2026-12-10, owner: "no scar in the water; the water boils away and refills"): no scar; the lake is
+// boiled dry within DRY_R (ground.js dryLake) and steam rises off it for STEAM_S, STEAM_RATE puffs/s at first.
+const DRY_R = 0.75 * KILL_R, STEAM_S = 9, STEAM_RATE = 70;
 
 export class Nuke {
     constructor(game) {
@@ -356,6 +359,7 @@ export class Nuke {
         this.launches = [];   // { x, z, tick0, t0, det, parts: launch meshes, hit: { r0, done }, kills, buildings, score }
         this.blasts = [];     // { x, z, t0, seed, group, parts }
         this.scars = [];      // { t0, group, mesh }
+        this.steams = [];     // { x, z, t0, acc }: lakes boiling off
         this.readyTick = 0;   // a launch may follow from this tick
         this._hdr = { value: 0 };
         this._uS = { value: S };
@@ -420,12 +424,13 @@ export class Nuke {
     // One game tick (after the bombs' impacts): detonations, and the front's damage ring by ring.
     step(tick) {
         const g = this.game;
+        this._steam();
         for (const L of this.launches) {
             if (tick === L.det) this._detonate(L);
             if (tick < L.det || L.done) continue;
             const age = (tick - L.det + 1) * TICK, r1 = frontR(age);
             const hit = g.army.impact(L.x, L.z, g.simTime, g.stage._theta || 0, unitRule(L.r0, r1));
-            const res = g.buildings ? g.buildings.impact(L.x, L.z, g.simTime, tick, buildingRule(L.x, L.z, L.r0, r1)) : null;
+            const res = g.buildings ? g.buildings.impact(L.x, L.z, g.simTime, tick, buildingRule(L.x, L.z, L.r0, r1), L) : null;
             g._scoreNuke(L, hit, res);
             L.r0 = r1;
             if (r1 > DAMAGE_R + 1) {
@@ -456,12 +461,39 @@ export class Nuke {
         L.shockAt = L.det + Math.max(6, Math.round(frontT(Math.min(d, 170)) * 60));
         if (this.blasts.length >= MAX_BLASTS) this._dropBlast(this.blasts.shift());
         this.blasts.push({ x: L.x, z: L.z, t0, seed, ...this._makeBlast(L.x, L.z, seed) });
-        if (this.scars.length >= MAX_BLASTS) this._dropScar(this.scars.shift());
-        this.scars.push({ t0, ...this._makeScar(L.x, L.z, seed) });
+        const wet = !!g.campus?.isWater(L.x, L.z) && !g.stage.terrain.isDry?.(L.x, L.z, t0);
+        if (wet) {   // in a lake: no scar; the water boils away (and the steam rises)
+            g.stage.terrain.dryLake?.(L.x, L.z, DRY_R, t0);
+            this.steams.push({ x: L.x, z: L.z, t0, acc: 0 });
+        } else {
+            if (this.scars.length >= MAX_BLASTS) this._dropScar(this.scars.shift());
+            this.scars.push({ t0, ...this._makeScar(L.x, L.z, seed) });
+        }
         this._lightT0 = t0;
         // every tree in the kill radius burns through, out to the damage radius scorched, as the front reaches it
         g.treeFires?.ignite(L.x, L.z, t0, { burn: KILL_R, scorch: DAMAGE_R, delay: d => frontT(d) });
         g.hud.setStatus('Nuclear detonation');
+    }
+
+    // Steam off a boiling lake: white puffs from the water (where the lake was, inside the dried patch), rising
+    // and spreading, fewer as it goes. Through the splashes' spray system (drawing only: Math.random).
+    _steam() {
+        const g = this.game, sp = g.splashes?.spray;
+        if (!sp) { this.steams.length = 0; return; }
+        const now = g.simTime, R = Math.random;
+        this.steams = this.steams.filter(s => now - s.t0 < STEAM_S);
+        for (const s of this.steams) {
+            const age = now - s.t0;
+            s.acc += STEAM_RATE * (1 - age / STEAM_S) * TICK;
+            for (; s.acc >= 1; s.acc--) {
+                const a = R() * 6.283, r = DRY_R * Math.sqrt(R()) * Math.min(1, 0.3 + age / 2.5);
+                const x = s.x + Math.cos(a) * r, z = s.z + Math.sin(a) * r;
+                if (!g.campus.isWater(x, z)) continue;
+                const k = 0.78 + 0.15 * R();
+                sp.emit(now, x, 1, z, (R() - 0.5) * 4 + 2, 9 + 12 * R(), (R() - 0.5) * 4 - 1, 5 + 4 * R(), 14 + 8 * R(), 55 + 35 * R(),
+                    k, k, k * 1.02, k * 0.92, k * 0.93, k * 0.95, -0.4, 0, 0.55);
+            }
+        }
     }
 
     // ---------------------------------------------------------------- meshes

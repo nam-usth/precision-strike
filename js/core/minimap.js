@@ -2,13 +2,16 @@
 // ============================================================================
 // North-up map of ZONE: x to the right, z downward (game coordinates). A static layer is painted once from the
 // walking grid (lawn, paths, water, off the campus); every draw adds the buildings (standing or ruined), the
-// living army (red dots, cars larger), the bombs in flight (yellow rings on their aims), and the camera (its
-// look-at point and a wedge pointing where it looks). Click or drag on it: the camera looks there.
+// living army (red dots, cars larger), the bombs in flight (yellow rings on their aims), and the camera: what the
+// screen shows of the ground (the four corners' rays met with the ground: a trapezoid, wide at the far edge; a ray
+// at or above the horizon stops VIEW_FAR u out) and its look-at point (2026-12-10: was a fixed wedge). Click or drag on it: the camera looks there.
 // DOM and 2D canvas only; no THREE.
 
 import { BLOCKED, ROAD } from '../entities/campusNav.js';
 
 const C_OFF = '#0b1720', C_LAWN = '#2f4a2c', C_ROAD = '#7d8a86', C_WATER = '#2d6d93';
+const VIEW_FAR = 1400;   // u: how far out the view's outline goes where the screen shows the horizon
+const _o = new THREE.Vector3(), _d = new THREE.Vector3();
 const C_BLD = '#9fb4c2', C_RUIN = '#5a2a1e', C_UNIT = '#ff4a3a', C_AIM = '#ffd24a', C_CAM = '#3fd4ff';
 
 export class Minimap {
@@ -58,7 +61,23 @@ export class Minimap {
     _u(x) { return (x - this.zone.x0) * this.sx; }
     _v(z) { return (z - this.zone.z0) * this.sz; }
 
-    // s: { buildings: [{ hull, alive }], units: [{ x, z, alive, car }], aims: [{ x, z }], cam: { x, z, theta } }
+    // The ground (y = 0) under the screen's corners for a THREE camera: [[x, z] x 4], bottom left, bottom right,
+    // top right, top left. A corner whose ray misses the ground within VIEW_FAR (at or above the horizon) is
+    // VIEW_FAR out along the ray's heading.
+    static footprint(camera) {
+        const out = [];
+        for (const [nx, ny] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+            _o.setFromMatrixPosition(camera.matrixWorld);
+            _d.set(nx, ny, 0.5).unproject(camera).sub(_o).normalize();
+            const t = _d.y < -1e-4 ? -_o.y / _d.y : Infinity;
+            const h = Math.hypot(_d.x, _d.z) || 1e-6;
+            const k = Math.min(t, VIEW_FAR / h);
+            out.push([_o.x + _d.x * k, _o.z + _d.z * k]);
+        }
+        return out;
+    }
+
+    // s: { buildings: [{ hull, alive }], units: [{ x, z, alive, car }], aims: [{ x, z }], cam: { x, z, camera } }
     draw(s) {
         const g = this.ctx, W = this.canvas.width, H = this.canvas.height;
         if (this.base) g.drawImage(this.base, 0, 0); else { g.fillStyle = C_OFF; g.fillRect(0, 0, W, H); }
@@ -80,15 +99,14 @@ export class Minimap {
         for (const a of s.aims || []) { g.beginPath(); g.arc(this._u(a.x), this._v(a.z), 4, 0, Math.PI * 2); g.stroke(); }
         const c = s.cam;
         if (c) {
-            // the camera at yaw θ looks along −toward(θ) = (−sin θ, −cos θ) on the ground
-            const u = this._u(c.x), v = this._v(c.z), dx = -Math.sin(c.theta), dz = -Math.cos(c.theta);
-            const a = Math.atan2(dz * this.sz, dx * this.sx), L = 26, h = 0.45;
-            g.fillStyle = 'rgba(63, 212, 255, 0.16)'; g.strokeStyle = C_CAM; g.lineWidth = 1;
-            g.beginPath(); g.moveTo(u, v);
-            g.lineTo(u + L * Math.cos(a - h), v + L * Math.sin(a - h));
-            g.lineTo(u + L * Math.cos(a + h), v + L * Math.sin(a + h));
-            g.closePath(); g.fill(); g.stroke();
-            g.fillStyle = C_CAM; g.beginPath(); g.arc(u, v, 2.5, 0, Math.PI * 2); g.fill();
+            if (c.camera) {   // what the screen shows
+                const P = Minimap.footprint(c.camera);
+                g.fillStyle = 'rgba(63, 212, 255, 0.12)'; g.strokeStyle = C_CAM; g.lineWidth = 1.25;
+                g.beginPath();
+                P.forEach(([x, z], i) => (i ? g.lineTo : g.moveTo).call(g, this._u(x), this._v(z)));
+                g.closePath(); g.fill(); g.stroke();
+            }
+            g.fillStyle = C_CAM; g.beginPath(); g.arc(this._u(c.x), this._v(c.z), 2.5, 0, Math.PI * 2); g.fill();
         }
         g.strokeStyle = 'rgba(120, 200, 235, 0.35)'; g.lineWidth = 1; g.strokeRect(0.5, 0.5, W - 1, H - 1);
     }

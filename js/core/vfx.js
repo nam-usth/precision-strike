@@ -10,6 +10,44 @@
 // geometry+material allocations for EVERY explosion.
 // ============================================================================
 
+// The particles' look (2026-12-10, owner: "smoke and fire more spectacular, but performance first"): no extra
+// draw call, one or two reads of a small tiling noise (puffNoise, 128², made once) per fragment.
+//   SMOKE (the non-additive systems): each puff turned to its own angle and cut from the noise (a frayed billow,
+//   not a disc), frayed further as it ages (it thins out); shaded as a lit ball (bright on the sun's side, dark
+//   below; the sun's direction in view space: PARTICLE_SUN, set by the stage), and soot low over a fire glows
+//   orange from below. Puffs wander a little as they rise (two slow sines).
+//   FLAME: the tongue's outline and its tip torn by noise that runs upward (it flickers).
+//   Additive discs (fireballs, sparks): broken up by the noise a little.
+export const PARTICLE_SUN = new THREE.Vector3(-0.62, 0.74, 0.25).normalize();   // world, toward the sun
+let _noise = null;
+export function puffNoise() {
+    if (_noise) return _noise;
+    const N = 128, data = new Uint8Array(N * N * 4);
+    // tiling value noise: lattice of period p, smoothstep interpolation, hashed corners
+    const hash = (x, y, s) => { let h = Math.imul(x * 374761393 + y * 668265263 + s * 2147483647, 1274126177); h ^= h >>> 13; h = Math.imul(h, 1103515245); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+    const vn = (x, y, p, s) => {
+        const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi, ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy);
+        const c = (i, j) => hash(((xi + i) % p + p) % p, ((yi + j) % p + p) % p, s);
+        return (c(0, 0) * (1 - ux) + c(1, 0) * ux) * (1 - uy) + (c(0, 1) * (1 - ux) + c(1, 1) * ux) * uy;
+    };
+    const fbm = (x, y, p, s) => { let v = 0, a = 0.5, n = 0; for (let o = 0; o < 4; o++) { v += a * vn(x * p * (1 << o), y * p * (1 << o), p * (1 << o), s + o); n += a; a *= 0.5; } return v / n; };
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+        const u = i / N, v = j / N, o = (j * N + i) * 4;
+        const billow = fbm(u, v, 4, 11), fine = fbm(u, v, 8, 29);
+        data[o] = Math.round(255 * Math.min(1, Math.max(0, (billow - 0.5) * 1.6 + 0.5)));
+        data[o + 1] = Math.round(255 * Math.min(1, Math.max(0, (fine - 0.5) * 1.6 + 0.5)));
+        data[o + 2] = Math.round(255 * fbm(u, v, 2, 47));
+        data[o + 3] = 255;
+    }
+    _noise = new THREE.DataTexture(data, N, N, THREE.RGBAFormat);
+    _noise.wrapS = _noise.wrapT = THREE.RepeatWrapping;
+    _noise.magFilter = THREE.LinearFilter;
+    _noise.minFilter = THREE.LinearMipmapLinearFilter;
+    _noise.generateMipmaps = true;
+    _noise.needsUpdate = true;
+    return _noise;
+}
+
 const VERTEX_SHADER = /* glsl */`
     uniform float uTime, uScale;
     attribute vec3  aVel;      // units / second
@@ -22,14 +60,27 @@ const VERTEX_SHADER = /* glsl */`
     attribute vec3  aColEnd;   // end color
     attribute float aAlpha;    // peak-alpha multiplier (per-particle density)
     varying vec4 vColor;
+    varying float vT, vSeed, vGlow;
 
     void main() {
         float age   = uTime - aBirth;
         float alive = step(0.0, age) * step(age, aLife);
         float t     = clamp(age / max(aLife, 0.0001), 0.0, 1.0);
+        vT = t;
+        vSeed = fract(sin(aBirth * 12.9898 + position.x * 0.731 + position.z * 0.419) * 43758.5453);
 
         vec3 pos = position + aVel * age;
         pos.y -= 0.5 * aGrav * age * age;
+    #ifdef SMOKE
+        // a puff wanders as it rises
+        float w = 2.2 * sqrt(age);
+        pos.x += w * sin(age * 0.7 + vSeed * 40.0);
+        pos.z += w * cos(age * 0.55 + vSeed * 23.0);
+        // soot (a dark puff) low over a fire, young: lit from below
+        vGlow = (1.0 - smoothstep(3.0, 34.0, pos.y)) * (1.0 - smoothstep(0.0, 0.3, t)) * (1.0 - smoothstep(0.08, 0.2, max(aCol.r, max(aCol.g, aCol.b))));
+    #else
+        vGlow = 0.0;
+    #endif
         pos.y = max(pos.y, 0.15);          // particles never sink underground
 
         vec4 mv = modelViewMatrix * vec4(pos, 1.0);
@@ -47,28 +98,55 @@ const FRAGMENT_SHADER = /* glsl */`
     uniform float uCore;       // hot-core boost (fire > 0, smoke = 0)
     uniform float uOpacity;
     uniform float uSoft;       // disc edge: 0 = wispy/gaussian, higher = harder
+    uniform float uTime;
+    uniform sampler2D uNoise;
+    uniform vec3 uSunV;        // toward the sun, view space
     varying vec4 vColor;
+    varying float vT, vSeed, vGlow;
 
     void main() {
         vec2  uv = gl_PointCoord * 2.0 - 1.0;   // uv.y: -1 top, +1 bottom
     #ifdef FLAME
         // teardrop flame tongue: wide rounded base, narrowing to a tip, with
-        // a hot core low in the body
+        // a hot core low in the body; torn by noise that runs up it
         float h  = 0.5 - 0.5 * uv.y;            // 0 bottom → 1 top
+        float nz = texture2D(uNoise, vec2(uv.x * 0.35 + vSeed, h * 0.45 - uTime * 1.3 + vSeed * 3.1)).r;
         float w  = mix(0.95, 0.25, pow(h, 1.1));
-        float dx = uv.x / w;
+        float dx = uv.x / w + (nz - 0.5) * 0.9 * h;
         float body = (1.0 - smoothstep(0.1, 1.0, abs(dx)))
-                   * (1.0 - smoothstep(0.6, 1.0, h)) * smoothstep(0.0, 0.25, h);
+                   * (1.0 - smoothstep(0.6, 1.0, h + (nz - 0.5) * 0.5)) * smoothstep(0.0, 0.25, h);
         float core = (1.0 - smoothstep(0.0, 0.55, length(vec2(dx * 0.8, (h - 0.28) * 2.6)))) * uCore;
         float a = vColor.a * body * uOpacity;
+        if (a < 0.012) discard;
+        gl_FragColor = vec4(vColor.rgb * (1.0 + core), a);
+    #elif defined(SMOKE)
+        float ang = vSeed * 6.2832 + vT * (vSeed - 0.5) * 1.5;
+        float ca = cos(ang), sa = sin(ang);
+        vec2 r = vec2(ca * uv.x - sa * uv.y, sa * uv.x + ca * uv.y);
+        vec4 nz = texture2D(uNoise, r * 0.32 + vec2(vSeed, fract(vSeed * 7.31)));
+        float billow = nz.r * 0.7 + nz.g * 0.3;
+        float d = length(uv);
+        float dens = smoothstep(0.0, 0.6, (1.0 - d) + (billow - 0.5) * 1.1 - vT * 0.3);
+        float a = vColor.a * dens * uOpacity;
+        if (a < 0.012) discard;
+        // a lit ball, its surface roughened by the noise
+        vec3 N = normalize(vec3(uv.x, -uv.y, sqrt(max(0.0, 1.0 - d * d)) + 0.25) + vec3(nz.g - 0.5, nz.r - 0.5, 0.0) * 0.9);
+        float sunF = clamp(dot(N, uSunV), 0.0, 1.0);
+        float lit = mix(0.58, 1.22, clamp(0.5 + 0.6 * dot(N, uSunV), 0.0, 1.0));
+        // the sun's light scattered off the puff's lit side (even black soot shows a brown-grey rim in the sun),
+        // the thin edges most; and soot over a fire lit orange from below
+        vec3 c = vColor.rgb * lit + vec3(0.30, 0.28, 0.25) * sunF * sunF * (0.55 + 0.45 * (1.0 - dens))
+               + vGlow * vec3(1.6, 0.62, 0.16) * smoothstep(-0.3, 0.9, uv.y) * (0.5 + 0.8 * billow);
+        gl_FragColor = vec4(c, a);
     #else
         float d  = dot(uv, uv);
         float falloff = 1.0 - smoothstep(uSoft, 1.0, d);   // soft disc
         float core    = (1.0 - smoothstep(0.0, 0.3, d)) * uCore;
-        float a = vColor.a * falloff * uOpacity;
-    #endif
+        float br = texture2D(uNoise, uv * 0.3 + vec2(vSeed, fract(vSeed * 5.7))).r;
+        float a = vColor.a * falloff * uOpacity * mix(1.0, 0.45 + 1.1 * br, 0.55);
         if (a < 0.012) discard;
         gl_FragColor = vec4(vColor.rgb * (1.0 + core), a);
+    #endif
     }
 `;
 
@@ -204,8 +282,10 @@ export class GPUParticleSystem {
                 uCore:    { value: core },
                 uOpacity: { value: opacity },
                 uSoft:    { value: soft },
+                uNoise:   { value: puffNoise() },
+                uSunV:    { value: new THREE.Vector3(0, 1, 0) },
             },
-            defines: flame ? { FLAME: '' } : {},
+            defines: flame ? { FLAME: '' } : additive ? {} : { SMOKE: '' },
             vertexShader:   VERTEX_SHADER,
             fragmentShader: FRAGMENT_SHADER,
             transparent: true,
@@ -216,6 +296,8 @@ export class GPUParticleSystem {
         this.points = new THREE.Points(geo, this.material);
         this.points.frustumCulled = false;   // bounds change every frame
         this.points.renderOrder = additive ? 10 : 9;
+        const sunV = this.material.uniforms.uSunV.value;   // the sun in this camera's view space
+        this.points.onBeforeRender = (r, sc, cam) => sunV.copy(PARTICLE_SUN).transformDirection(cam.matrixWorldInverse);
         scene.add(this.points);
     }
 

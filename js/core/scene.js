@@ -3,7 +3,8 @@
 // authored, and post.js rolls off only what emitters push past 1.
 import './sky-light.js';   // (patches the shader chunks: before any material compiles)
 import { Post, HDR_SUPPORTED } from './post.js';
-import * as Ground from './ground.js';   // a namespace import: a missing export cannot break the link
+import * as Ground from './ground.js';
+import { PARTICLE_SUN } from './vfx.js';   // a namespace import: a missing export cannot break the link
 
 export const GROUND_SIZE = 1000;
 
@@ -103,6 +104,7 @@ export class Stage {
         if (t.sunDir) this.sun.position.set(...t.sunDir).normalize().multiplyScalar(SUN_DIST);
         else this.sun.position.set(...SUN_POS);
         this.sun.position.add(this.sun.target.position);
+        PARTICLE_SUN.copy(this.sun.position).sub(this.sun.target.position).normalize();
         if (this._shadowBox) this.fitShadow(this._shadowBox);
         return th;
     }
@@ -292,6 +294,7 @@ export class Stage {
         s.near = Math.max(1, -hi.z - 50); s.far = -lo.z + 50;
         s.updateProjectionMatrix();
         sun.shadow.normalBias = SHADOW_NORMAL_BIAS;
+        PARTICLE_SUN.copy(dir);   // (the smoke is lit from here)
         sun.shadow.needsUpdate = true;
     }
 
