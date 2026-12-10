@@ -76,6 +76,38 @@ THREE.ShaderChunk.lights_fragment_end += `
 #endif
 `;
 
+// Fires light what is round them (2026-12-10, owner: "fire VFX more realistic"): up to FIRE_LIGHTS warm point
+// lights with no shadow and a falloff to their reach; only what faces a fire takes its light (no wrap: a fire on
+// a roof would light the walls below it through the roof edge). Positions in view space (vfx.js gathers the fires
+// each frame and fills fireL / fireI just before the scene draws). Per pixel for the standard and phong materials,
+// per vertex for lambert (the trees).
+export const FIRE_LIGHTS = 8;
+THREE.ShaderChunk.lights_pars_begin += `
+uniform vec4 fireL[ ${FIRE_LIGHTS} ];    // view-space position, reach (0: none)
+uniform float fireI[ ${FIRE_LIGHTS} ];   // intensity (flickering)
+vec3 fireIrradiance( vec3 P, vec3 N ) {
+	vec3 E = vec3( 0.0 );
+	for ( int i = 0; i < ${FIRE_LIGHTS}; i++ ) {
+		if ( fireL[ i ].w <= 0.0 ) continue;
+		vec3 d = fireL[ i ].xyz - P;
+		float r = length( d ), f = clamp( 1.0 - r / fireL[ i ].w, 0.0, 1.0 );
+		E += fireI[ i ] * f * sqrt( f ) * max( dot( N, d / max( r, 1e-3 ) ), 0.0 );
+	}
+	return E * vec3( 1.0, 0.43, 0.11 );
+}
+`;
+THREE.ShaderChunk.lights_lambert_vertex += `
+vLightFront += PI * fireIrradiance( geometry.position, geometry.normal );
+#ifdef DOUBLE_SIDED
+	vLightBack += PI * fireIrradiance( geometry.position, -geometry.normal );
+#endif
+`;
+THREE.ShaderChunk.lights_fragment_end += `
+#if defined( STANDARD ) || defined( PHONG )
+	reflectedLight.directDiffuse += material.diffuseColor * fireIrradiance( geometry.position, geometry.normal );
+#endif
+`;
+
 // Lit surfaces are clamped at 1 with emission on top, so only emitters go past 1
 // in the HDR target and only they bloom; a sunlit roof never does.
 THREE.ShaderChunk.emissivemap_pars_fragment += '\n#define LIT_CLAMP';
@@ -89,6 +121,7 @@ THREE.ShaderChunk.dithering_fragment = `#ifdef LIT_CLAMP
 export const SKY = {
     cloudTex: { value: null }, shadeDrift: { value: new THREE.Vector2() }, cloudOn: { value: 1 },
     windTime: { value: 0 },   // s (game time mod 2048): the trees' sway (campus.js patchFoliage)
+    fireL: { value: Array.from({ length: FIRE_LIGHTS }, () => new THREE.Vector4()) }, fireI: { value: new Array(FIRE_LIGHTS).fill(0) },
     skyZen: { value: new THREE.Color(0.36, 0.5, 0.68) }, skyHor: { value: new THREE.Color(0.62, 0.7, 0.77) },
 };
 const inject = shader => Object.assign(shader.uniforms, SKY);

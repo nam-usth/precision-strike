@@ -119,7 +119,8 @@ export class Game {
             this.decals = new GroundDecals(this.scene);
             this.reticlePool = new ReticlePool(this, RETICLES);
             this.pathViz = new PathViz(this.scene);   // flight paths and bomb falls (key P)
-            this.plumes = new Plumes(this.scene, this.vfx.scale);   // ground fire and the smoke column each impact leaves
+            this.plumes = new Plumes(this.scene, this.vfx.scale);
+            this.plumes.vfx = this.vfx;   // ground fire and the smoke column each impact leaves
         });
         this._bindUI();
 
@@ -154,6 +155,7 @@ export class Game {
         if (campusOk) withRandom(mulberry32(0x73ee), () => this.stage.terrain.plantCampusTrees());
         // the trees catch fire around every explosion (treeFire.js)
         if (campusOk) this.treeFires = withRandom(mulberry32(0x7f1e), () => new TreeFires(this.scene, this.vfx.scale, this.campus));
+        if (this.treeFires) this.treeFires.vfx = this.vfx;   // (sparks and glow; visuals only)
         withRandom(mulberry32(0x3a7f), () => this._warmUpShaders());
         this._updateStats();
         const mm = document.getElementById('minimap');

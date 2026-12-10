@@ -1,3 +1,38 @@
+# CHANGES — Fire: temperature-coloured flames, sparks, fires that light their surroundings (2026-12-10, later)
+
+Owner: "improve the fire effects too; make the VFX cooler, more realistic".
+- **Flames by temperature** (`vfx.js` FLAME): a tongue's colour now comes from a blackbody-like ramp
+  (`fireRamp`: dark red, orange, yellow, white-hot past 1 so it blooms) over a heat field, hottest low in its
+  middle and cooling out and up; the emitter's colour sets how hot it burns. Its shape is domain-warped turbulence
+  running up it (two noise reads): it twists, its tip splits into fingers, its cool edges thin out, and it fades
+  before the sprite's edge (no straight cuts). Fire-coloured discs (fireballs) take the same ramp; the fighters'
+  blue exhaust does not.
+- **A fire bed**: burning roofs and ground fires add low, wide, hot sprites under their tongues, so a fire reads as
+  one burning mass, not a row of candles; tongues are a little larger and taller. Sprites sit a fifth of their
+  size above the surface (lower, the ground or roof cut a straight line through them).
+- **Sparks** (EMBER, one shared system, one draw call): off burning roofs, trees and ground fires, and a burst
+  thrown out when a building is blown apart; they rise, swirl wider as they climb, twinkle and cool to red; never
+  under 2.6 px on screen.
+- **Fires light their surroundings** (`sky-light.js` fireIrradiance, `VFXManager.fireLight`): every fire
+  reports itself each frame; fires within 26 u merge into one light, and the 8 strongest near the camera light
+  every standard and phong material per pixel and the trees per vertex, flickering, with a falloff to their reach
+  and no wrap (a roof fire does not light the walls under its edge). No shadows, no new draw calls.
+- The strike's own blast (the SC2 fire column, `js/vfx/`) is unchanged.
+
+# CHANGES — Boiled lakes fill back in; a nuke on land boils the lakes near it (2026-12-10, later)
+
+- **The lake flows back in** (`Terrain.dryLake`, owner: "the rest of the lake must flow in and fill it"): the dried
+  patch no longer shrinks as a circle after 25 s. Each water cell of the walking grid gets a timetable (when it
+  boils, when the water is back) in a float texture the campus shader reads. The boiling spreads from the centre
+  out over 2.5 s; 1.2 s later the lake left around the hole pours in at 7 u/s along the lake's own shape (a
+  Dijkstra from the wet cells next to the hole through the dried ones), so a bay fills from its mouth. The front
+  is a thin foam line; the water it brings is brown with silt and clears over about 18 s. A pool boiled dry all
+  over has nothing to flow in from and refills after 70 s. The 72 m patch fills in about 9 s.
+- **A nuke on land boils the lakes near it** (owner: "a nuke on land does not boil the lake next to it"): the
+  heat boils every lake cell within 72 m whatever ground zero is; steam rises off it. Ground zero on land still
+  leaves its scar. The small pools the walking grid leaves out (`campus.wetAny`) boil too, and the lakebed now
+  also covers the pale-blue rim the slab texture draws round its water.
+
 # CHANGES — Water, grass, trees, smoke; the nuke blows debris and boils lakes (2026-12-10)
 
 - **Water** (`ground.js patchCampusGround`): the campus slab's lakes were pale blue pixels of its baked

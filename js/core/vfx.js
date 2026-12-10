@@ -16,8 +16,15 @@
 //   not a disc), frayed further as it ages (it thins out); shaded as a lit ball (bright on the sun's side, dark
 //   below; the sun's direction in view space: PARTICLE_SUN, set by the stage), and soot low over a fire glows
 //   orange from below. Puffs wander a little as they rise (two slow sines).
-//   FLAME: the tongue's outline and its tip torn by noise that runs upward (it flickers).
-//   Additive discs (fireballs, sparks): broken up by the noise a little.
+//   FLAME (2026-12-10, owner: "fire effects cooler, more realistic"): coloured by temperature, not painted: a
+//   blackbody-like ramp (fireRamp: dark red, orange, yellow, white-hot past 1 so it blooms) over a heat field that
+//   is hottest low in the tongue's middle and cools out and up; the emitter's colour sets how hot the tongue
+//   burns (its green over red: yellow is hot, red is cooling). The shape is domain-warped turbulence running up
+//   it (two reads): it twists, its tip splits into licking fingers, and its cool edges thin out.
+//   EMBER: glowing sparks that rise, swirl and twinkle (a soft dot, never under 2.6 px). (The light a fire casts on
+//   what is round it is real light: fireLight, sky-light.js.)
+//   Additive discs (fireballs, sparks): broken up by the noise; fire-coloured ones take the temperature ramp.
+import { SKY, FIRE_LIGHTS } from './sky-light.js';
 export const PARTICLE_SUN = new THREE.Vector3(-0.62, 0.74, 0.25).normalize();   // world, toward the sun
 let _noise = null;
 export function puffNoise() {
@@ -81,14 +88,26 @@ const VERTEX_SHADER = /* glsl */`
     #else
         vGlow = 0.0;
     #endif
+    #ifdef EMBER
+        // a spark rides the fire's turbulence: a swirl that grows as it rises (the big glows stay put)
+        float sw = (1.0 - step(2.5, aSize)) * (0.6 + 1.6 * age);
+        pos.x += sw * sin(age * (2.3 + 2.0 * vSeed) + vSeed * 50.0);
+        pos.z += sw * cos(age * (1.9 + 2.4 * vSeed) + vSeed * 31.0);
+    #endif
         pos.y = max(pos.y, 0.15);          // particles never sink underground
 
         vec4 mv = modelViewMatrix * vec4(pos, 1.0);
         float size = mix(aSize, aSizeEnd, t);
         gl_PointSize = size * (uScale / max(1.0, -mv.z)) * alive;
+    #ifdef EMBER
+        gl_PointSize = max(gl_PointSize, 2.6 * alive);   // (a far spark stays a spark)
+    #endif
 
         // quick fade-in, smooth fade-out, scaled by per-particle density
         float a = smoothstep(0.0, 0.06, t) * pow(1.0 - t, 1.3) * alive * aAlpha;
+    #ifdef EMBER
+        a *= 0.55 + 0.45 * sin(uTime * (11.0 + 9.0 * vSeed) + vSeed * 60.0);   // twinkle / flicker
+    #endif
         vColor = vec4(mix(aCol, aColEnd, t), a);
         gl_Position = projectionMatrix * mv;
     }
@@ -104,21 +123,39 @@ const FRAGMENT_SHADER = /* glsl */`
     varying vec4 vColor;
     varying float vT, vSeed, vGlow;
 
+    // fire's colour by temperature (0 cold soot red ... 1 yellow ... past 1 white-hot, over 1 to bloom)
+    vec3 fireRamp(float h) {
+        vec3 c = mix(vec3(0.22, 0.02, 0.0), vec3(0.95, 0.20, 0.02), smoothstep(0.0, 0.32, h));
+        c = mix(c, vec3(1.05, 0.50, 0.08), smoothstep(0.28, 0.58, h));
+        c = mix(c, vec3(1.15, 0.86, 0.40), smoothstep(0.55, 0.85, h));
+        return mix(c, vec3(1.7, 1.55, 1.25), smoothstep(0.85, 1.3, h));
+    }
+
     void main() {
         vec2  uv = gl_PointCoord * 2.0 - 1.0;   // uv.y: -1 top, +1 bottom
     #ifdef FLAME
-        // teardrop flame tongue: wide rounded base, narrowing to a tip, with
-        // a hot core low in the body; torn by noise that runs up it
+        // a tongue: wide at its base, narrowing to a tip, twisted by turbulence running up it (a domain warp),
+        // its tip split into fingers; coloured by its heat
         float h  = 0.5 - 0.5 * uv.y;            // 0 bottom → 1 top
-        float nz = texture2D(uNoise, vec2(uv.x * 0.35 + vSeed, h * 0.45 - uTime * 1.3 + vSeed * 3.1)).r;
-        float w  = mix(0.95, 0.25, pow(h, 1.1));
-        float dx = uv.x / w + (nz - 0.5) * 0.9 * h;
-        float body = (1.0 - smoothstep(0.1, 1.0, abs(dx)))
-                   * (1.0 - smoothstep(0.6, 1.0, h + (nz - 0.5) * 0.5)) * smoothstep(0.0, 0.25, h);
-        float core = (1.0 - smoothstep(0.0, 0.55, length(vec2(dx * 0.8, (h - 0.28) * 2.6)))) * uCore;
-        float a = vColor.a * body * uOpacity;
+        vec2 q   = vec2(uv.x * 0.3 + vSeed, h * 0.38 - uTime * 1.15 + vSeed * 3.1);
+        vec2 wp  = texture2D(uNoise, q).rg - 0.5;
+        float nz = texture2D(uNoise, q * 2.1 + wp * 0.7 + vec2(0.37, -uTime * 0.6)).r;
+        float w  = mix(0.95, 0.24, pow(h, 1.05));
+        float dx = uv.x / w + wp.x * 1.1 * h + (nz - 0.5) * 0.6 * h;
+        float body = (1.0 - smoothstep(0.15, 1.0, abs(dx) + (nz - 0.5) * 0.45 * h))
+                   * (1.0 - smoothstep(0.5, 1.0, h + (nz - 0.5) * 0.7 + wp.y * 0.35)) * smoothstep(0.0, 0.2, h)
+                   * (1.0 - smoothstep(0.7, 0.98, abs(uv.x)));   // (never cut by the sprite's edge)
+        float T  = clamp(vColor.g / max(vColor.r, 0.05), 0.0, 1.0);   // how hot this tongue burns
+        float core = (1.0 - smoothstep(0.0, 0.6, length(vec2(dx * 0.85, (h - 0.24) * 2.4)))) * uCore;
+        float heat = body * (1.0 - 0.6 * h) * (0.5 + 0.85 * T) + core * 0.55 * (0.4 + T);
+        float a = vColor.a * body * uOpacity * smoothstep(0.02, 0.22, heat);   // its cool edges thin out
         if (a < 0.012) discard;
-        gl_FragColor = vec4(vColor.rgb * (1.0 + core), a);
+        gl_FragColor = vec4(fireRamp(heat * 1.2) * clamp(vColor.r, 0.35, 1.6), a);
+    #elif defined(EMBER)
+        float d = dot(uv, uv);
+        float a = vColor.a * exp(-d * 3.2) * uOpacity;
+        if (a < 0.01) discard;
+        gl_FragColor = vec4(vColor.rgb * (1.0 + uCore * exp(-d * 14.0)), a);
     #elif defined(SMOKE)
         float ang = vSeed * 6.2832 + vT * (vSeed - 0.5) * 1.5;
         float ca = cos(ang), sa = sin(ang);
@@ -145,7 +182,13 @@ const FRAGMENT_SHADER = /* glsl */`
         float br = texture2D(uNoise, uv * 0.3 + vec2(vSeed, fract(vSeed * 5.7))).r;
         float a = vColor.a * falloff * uOpacity * mix(1.0, 0.45 + 1.1 * br, 0.55);
         if (a < 0.012) discard;
-        gl_FragColor = vec4(vColor.rgb * (1.0 + core), a);
+        vec3 c = vColor.rgb * (1.0 + core);
+        // fire-coloured discs (fireballs; not the fighters' blue exhaust): the temperature ramp, hotter at the
+        // centre and in the noise's bright billows
+        float fireish = smoothstep(0.15, 0.45, vColor.r - vColor.b);
+        float heat = clamp(vColor.g / max(vColor.r, 0.05), 0.0, 1.0) * (0.55 + 0.45 * falloff) * (0.75 + 0.5 * br) + core * 0.4;
+        c = mix(c, fireRamp(heat * 1.25) * max(vColor.r, 0.4) * (1.0 + 0.5 * core), 0.7 * fireish);
+        gl_FragColor = vec4(c, a);
     #endif
     }
 `;
@@ -240,7 +283,7 @@ class Streaks {
 }
 
 export class GPUParticleSystem {
-    constructor(scene, capacity, { additive, core, opacity, soft = 0.2, flame = false }, scale) {
+    constructor(scene, capacity, { additive, core, opacity, soft = 0.2, flame = false, ember = false }, scale) {
         this.capacity = capacity;
         this._write = 0;
         this._dirty = false;
@@ -285,7 +328,7 @@ export class GPUParticleSystem {
                 uNoise:   { value: puffNoise() },
                 uSunV:    { value: new THREE.Vector3(0, 1, 0) },
             },
-            defines: flame ? { FLAME: '' } : additive ? {} : { SMOKE: '' },
+            defines: flame ? { FLAME: '' } : ember ? { EMBER: '' } : additive ? {} : { SMOKE: '' },
             vertexShader:   VERTEX_SHADER,
             fragmentShader: FRAGMENT_SHADER,
             transparent: true,
@@ -348,6 +391,8 @@ export class GPUParticleSystem {
 // VFXManager — owns the two particle systems plus small pools of reusable
 // PointLights and shockwave rings. One instance per Game.
 // ============================================================================
+const FIRE_CELL = 26, FIRE_LIGHT_K = 2.8;   // u: fires closer merge into one light; the lights' strength
+const _fv = new THREE.Vector3();
 export class VFXManager {
     static LIGHT_POOL = 4;
     static SIZE_K = 0.55;
@@ -362,6 +407,13 @@ export class VFXManager {
         this.streaks = new Streaks(scene);
         // flame tongues for napalm fires (drawn after smoke, additive)
         this.flames = new GPUParticleSystem(scene, 6000, { additive: true, core: 0.6, opacity: 0.85, flame: true }, this.scale);
+        // sparks off every fire and the glow fires cast (shared by the buildings, trees and ground fires: one draw call)
+        this.embers = new GPUParticleSystem(scene, 6000, { additive: true, core: 1.2, opacity: 1.0, ember: true }, this.scale);
+        // the fires that light their surroundings this frame (fireLight), lit just before the scene draws
+        this._fires = [];
+        this._fireCells = new Map();
+        this._t = 0;
+        scene.onBeforeRender = (r, s, cam) => this._lightFires(cam);
 
         // ---- pooled lights (created once, intensity animated) ----
         // The light COUNT never changes after construction: adding or removing
@@ -699,6 +751,54 @@ export class VFXManager {
             g, g, g,  0.12, 0.12, 0.12,  -0.3, 0, 0.35);
     }
 
+    // ------------------------------------------------------------ FIRE EXTRAS
+    // A glowing spark off a fire at (x, y, z): it rises, swirls and cools from yellow to red. k: its size / energy.
+    ember(now, x, y, z, k = 1, wx = 0, wz = 0) {
+        const R = Math.random, hot = R();
+        this.embers.emit(now, x, y, z, wx + (R() - 0.5) * 3 * k, (5 + R() * 9) * k, wz + (R() - 0.5) * 3 * k,
+            1.4 + R() * 2.4, (0.3 + R() * 0.35) * k, 0.18 * k,
+            3.2, 1.5 + 0.9 * hot, 0.4 + 0.4 * hot, 1.1, 0.16, 0.02, 1.2, 0, 1);
+    }
+
+    // A fire burning at (x, y, z) this frame lights what is within reach (u) of it, k its strength (about 1: a
+    // building's roof fire). Every fire owner calls it from its draw; nearby fires are merged into one light (cells
+    // of FIRE_CELL u) and the FIRE_LIGHTS strongest near the camera are lit (sky-light.js fireIrradiance).
+    fireLight(x, y, z, reach, k) {
+        if (k > 0.01) this._fires.push(x, y, z, reach, k);
+    }
+
+    _lightFires(cam) {
+        const F = this._fires, cells = this._fireCells, L = SKY.fireL.value, I = SKY.fireI.value;
+        cells.clear();
+        for (let i = 0; i < F.length; i += 5) {
+            const key = Math.floor(F[i] / FIRE_CELL) * 4096 + Math.floor(F[i + 2] / FIRE_CELL);
+            let c = cells.get(key);
+            if (!c) cells.set(key, c = { x: 0, y: 0, z: 0, w: 0, reach: 0, n: 0, key });
+            const k = F[i + 4];
+            c.x += F[i] * k; c.y += F[i + 1] * k; c.z += F[i + 2] * k; c.w += k;
+            c.reach = Math.max(c.reach, F[i + 3]); c.n++;
+        }
+        F.length = 0;
+        const cx = cam.position.x, cz = cam.position.z, list = [...cells.values()];
+        for (const c of list) {
+            c.x /= c.w; c.y /= c.w; c.z /= c.w;
+            c.reach *= Math.min(1.5, 1 + 0.08 * (c.n - 1));   // many fires together reach further
+            c.k = Math.min(1.8, c.w);
+            c.score = c.k * c.reach / (60 + Math.hypot(c.x - cx, c.z - cz));
+        }
+        list.sort((a, b) => b.score - a.score);
+        const t = this._t;
+        for (let i = 0; i < FIRE_LIGHTS; i++) {
+            const c = list[i];
+            if (!c) { L[i].w = 0; I[i] = 0; continue; }
+            const ph = (c.key * 0.6180339) % 6.2832;   // each fire flickers on its own
+            const fl = 0.78 + 0.12 * Math.sin(t * 9.3 + ph) + 0.07 * Math.sin(t * 23.1 + ph * 2.3) + 0.05 * Math.sin(t * 41.7 + ph * 0.7);
+            _fv.set(c.x, c.y, c.z).applyMatrix4(cam.matrixWorldInverse);
+            L[i].set(_fv.x, _fv.y, _fv.z, c.reach);
+            I[i] = FIRE_LIGHT_K * c.k * fl;
+        }
+    }
+
     // ----------------------------------------------------------------- FRAME
     // Sprites keep their size on screen at any resolution. SIZE_K: the recipes'
     // sizes are soft discs whose visible part is about half their nominal size.
@@ -709,6 +809,7 @@ export class VFXManager {
     // renderTime: the moment being drawn (between two ticks); particles and
     // streaks age with it, so they move at the display's rate, not the tick's.
     update(dtSec, renderTime = this.now) {
+        this._t = renderTime;
         // animate pooled lights
         for (let i = this._activeLights.length - 1; i >= 0; i--) {
             const a = this._activeLights[i];
@@ -743,6 +844,7 @@ export class VFXManager {
         this.fire.flush(renderTime);
         this.smoke.flush(renderTime);
         this.flames.flush(renderTime);
+        this.embers.flush(renderTime);
         this.streaks.update(renderTime);
     }
 }

@@ -131,7 +131,9 @@ export class TreeFires {
                 this.flames.emit(now, t.x + (R() - 0.5) * 1.6 * cw, crown + t.h * 0.5 * R(), t.z + (R() - 0.5) * 1.6 * cw,
                     WIND[0] * 0.4 + (R() - 0.5), 4 + 5 * R(), WIND[1] * 0.4 + (R() - 0.5),
                     0.45 + 0.4 * R(), s, s * 0.3, 1.0, 0.55, 0.14, 0.6, 0.08, 0.01, -3, 0, 0.8);
+                if (this.vfx && R() < 0.14) this.vfx.ember(now, t.x + (R() - 0.5) * cw, crown + t.h * 0.6 * R(), t.z + (R() - 0.5) * cw, 0.7, WIND[0] * 0.6, WIND[1] * 0.6);
             }
+            if (this.vfx) this.vfx.fireLight(t.x, crown + t.h * 0.3, t.z, 24, 0.35 * f);
             for (; t.accS >= 1; t.accS--) {
                 const k = R(), dark = 0.05 + 0.04 * k, grey = 0.25 + 0.12 * k;
                 this.smoke.emit(now, t.x + (R() - 0.5) * cw, t.y + t.h * (0.85 + 0.3 * R()), t.z + (R() - 0.5) * cw,

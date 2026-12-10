@@ -577,6 +577,9 @@ export class Campus {
                 else if (r > 160 && r > gg && gg > b && r - b > 30) nav.data[k] = ROAD;             // footpath (beige)
                 else nav.data[k] = OPEN;
             }
+            // every cell the texture paints as water, small pools included (a nuke's heat boils them: ground.js)
+            this.wetAny = new Uint8Array(nav.data.length);
+            for (let k = 0; k < nav.data.length; k++) if (nav.data[k] === BLOCKED) this.wetAny[k] = 1;
             // The texture also has many small pale-blue streaks (shade the export coloured as water): only
             // connected bodies of at least WATER_MIN cells are water, the rest is open ground.
             const seen = new Uint8Array(nav.data.length), stack = [], comp = [];

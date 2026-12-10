@@ -348,8 +348,10 @@ const NB_INRUSH = _nbBirths([[1533, 0], [1540, 200], [3100, 200], [3110, 0]]), N
 const MAX_BLASTS = 3;   // sprite capacity: three blasts at once (a launch every 8 s, a blast lives 13 s)
 const SKY_Y = 30 * S, FALL_AT = 0.4, SLANT = 0.55, TRAIL_FADE = 0.5, WARN_S = WARN_TICKS / 60;
 const LIGHT_DUR = 4;
-// In a lake (2026-12-10, owner: "no scar in the water; the water boils away and refills"): no scar; the lake is
-// boiled dry within DRY_R (ground.js dryLake) and steam rises off it for STEAM_S, STEAM_RATE puffs/s at first.
+// Lakes (2026-12-10, owner: "no scar in the water; the water boils away, the rest of the lake flows back in"; "a nuke
+// on land must boil the lake near it too"): the lake water within DRY_R boils off wherever ground zero is
+// (ground.js dryLake, which also runs the inflow) and steam rises off it for STEAM_S, STEAM_RATE puffs/s at first.
+// In a lake there is no scar.
 const DRY_R = 0.75 * KILL_R, STEAM_S = 9, STEAM_RATE = 70;
 
 export class Nuke {
@@ -461,11 +463,11 @@ export class Nuke {
         L.shockAt = L.det + Math.max(6, Math.round(frontT(Math.min(d, 170)) * 60));
         if (this.blasts.length >= MAX_BLASTS) this._dropBlast(this.blasts.shift());
         this.blasts.push({ x: L.x, z: L.z, t0, seed, ...this._makeBlast(L.x, L.z, seed) });
+        // the heat boils the lake water within DRY_R away, ground zero in a lake or on land by one (and the steam
+        // rises); in a lake there is no scar
         const wet = !!g.campus?.isWater(L.x, L.z) && !g.stage.terrain.isDry?.(L.x, L.z, t0);
-        if (wet) {   // in a lake: no scar; the water boils away (and the steam rises)
-            g.stage.terrain.dryLake?.(L.x, L.z, DRY_R, t0);
-            this.steams.push({ x: L.x, z: L.z, t0, acc: 0 });
-        } else {
+        if (g.stage.terrain.dryLake?.(L.x, L.z, DRY_R, t0)) this.steams.push({ x: L.x, z: L.z, t0, acc: 0 });
+        if (!wet) {
             if (this.scars.length >= MAX_BLASTS) this._dropScar(this.scars.shift());
             this.scars.push({ t0, ...this._makeScar(L.x, L.z, seed) });
         }

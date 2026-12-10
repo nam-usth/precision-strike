@@ -497,12 +497,21 @@ export class Buildings {
         }
     }
 
+    // A fire spot's flames this tick: a tall tongue licking up (cooling as it rises), now and then a hot one, a low
+    // wide fire bed under them that joins the tongues into one burning mass, and sparks. (Each sprite's centre sits
+    // a fifth of its size above the roof: lower, the roof cuts a straight line through it.)
     _flame(now, x, y, z, s) {
-        const R = Math.random, sz = (5 + R() * 4) * s;
-        this.flames.emit(now, x + (R() - 0.5) * 6, y, z + (R() - 0.5) * 6, (R() - 0.5) * 2, 6 + R() * 6, (R() - 0.5) * 2,
-            0.6 + R() * 0.3, sz, sz * 0.45, 1.0, 0.45, 0.1, 0.4, 0.04, 0.01, -3, 0, 0.6);
+        const R = Math.random, sz = (6.5 + R() * 5.5) * s;
+        this.flames.emit(now, x + (R() - 0.5) * 6, y + 0.15 * sz, z + (R() - 0.5) * 6, (R() - 0.5) * 2, 7 + R() * 7, (R() - 0.5) * 2,
+            0.6 + R() * 0.35, sz, sz * 0.6, 1.0, 0.5, 0.1, 0.45, 0.05, 0.01, -3, 0, 0.6);
+        if (R() < 0.5) {
+            const w = sz * (1.3 + 0.5 * R());
+            this.flames.emit(now, x + (R() - 0.5) * 7, y + 0.22 * w, z + (R() - 0.5) * 7, (R() - 0.5) * 1.5, 2 + R() * 2, (R() - 0.5) * 1.5,
+                0.45 + R() * 0.25, w, w * 0.8, 1.3, 0.85, 0.3, 0.9, 0.3, 0.04, 0, 0, 0.55);
+        }
         if (R() < 0.3) this.flames.emit(now, x + (R() - 0.5) * 4, y, z + (R() - 0.5) * 4, 0, 10 + R() * 6, 0,
             0.4 + R() * 0.2, sz * 0.7, sz * 0.25, 1.5, 1.1, 0.5, 1.0, 0.35, 0.05, -5, 0, 0.75);
+        if (R() < 0.6) this.game.vfx?.ember(now, x + (R() - 0.5) * 6, y + 2 + R() * 5, z + (R() - 0.5) * 6, 0.8 + 0.4 * s);
     }
 
     _smoke(now, x, y, z, s, grey, dust = false) {
@@ -543,6 +552,10 @@ export class Buildings {
                 3 + R() * 2, 10, 28 + R() * 12, g, g, g, 0.1, 0.1, 0.1, -0.3, 0.25 + R() * 0.3, 0.7);
         }
         const g = this.game;
+        if (g.vfx) for (let i = 0; i < n; i++) {   // a burst of sparks thrown out with the fire
+            const p = ring[Math.floor(R() * ring.length)], dx = p[0] - b.cx, dz = p[1] - b.cz, L = Math.hypot(dx, dz) || 1, sp = 6 + R() * 14;
+            g.vfx.ember(now, p[0], b.top * (0.2 + 0.8 * R()), p[1], 1.3, dx / L * sp, dz / L * sp);
+        }
         if (g.stage && g.stage.addShake) g.stage.addShake(BLAST_SHAKE[0] + (BLAST_SHAKE[1] - BLAST_SHAKE[0]) * size);
         if (g.vfx && g.vfx._flashLight) g.vfx._flashLight({ x: b.cx, y: b.top * 0.6, z: b.cz }, 0xffa050, 5, 40 + Math.sqrt(b.area) * 2, 0.7);
     }
@@ -566,6 +579,20 @@ export class Buildings {
 
     draw(renderTime, camera) {
         const now = renderTime, game = this.game;
+        // the fires light the roof, the walls and the ground round them (vfx.fireLight)
+        if (game.vfx) for (const b of this.list) {
+            const v = this._vis[b.index];
+            if (!v.fireSpots?.length) continue;
+            let k = 0, y = 4;
+            if (b.alive) {
+                const lost = 1 - b.hp / b.maxHp;
+                if (lost > 1 - FIRE_BELOW && now >= v.riseT0 + RISE_S) { k = 0.6 + 0.6 * (lost - (1 - FIRE_BELOW)) / FIRE_BELOW; y = b.top + 3; }
+            } else {
+                const since = now - v.fellT0;
+                if (since >= COLLAPSE_S && since < COLLAPSE_S + RUBBLE_FIRE_S) k = 0.3 + 0.5 * (1 - (since - COLLAPSE_S) / RUBBLE_FIRE_S);
+            }
+            if (k > 0) for (const [x, z] of v.fireSpots) game.vfx.fireLight(x, y, z, 26 + 12 * k, 0.6 * k);
+        }
         const mode = BAR_MODES.includes(game.settings?.healthBars) ? game.settings.healthBars : 'always';
         const hidden = _m.makeScale(0, 0, 0).clone();
         let chunksDirty = this._rubbleDirty;

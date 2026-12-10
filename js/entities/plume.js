@@ -31,6 +31,7 @@ export class Plumes {
         this.smoke = new GPUParticleSystem(scene, 6500, { additive: false, core: 0, opacity: 0.8, soft: 0 }, scale);
         this.live = [];
         this._last = null;
+        this.vfx = null;   // the VFXManager (game.js): sparks and the fire's glow
     }
 
     add(x, z, t0) {
@@ -49,13 +50,20 @@ export class Plumes {
             if (age > SMOKE_S) continue;
             this.live[w++] = p;
             if (age < 0) continue;
-            // ground fire: tongues licking up from a patch ~7 u across, dying down
+            // ground fire: tongues licking up from a patch ~7 u across, dying down. (A sprite's centre sits a fifth of
+            // its size up: lower, the ground cuts a straight line through it.)
             if (age < FIRE_S) {
                 p.accF += FIRE_RATE * Math.pow(1 - age / FIRE_S, 1.5) * dt;
                 for (; p.accF >= 1; p.accF--) {
                     const a = R() * 6.283, r = 10 * Math.sqrt(R()) * (0.6 + 0.4 * age / FIRE_S), s = (7 + 7 * R()) * (1 - 0.4 * age / FIRE_S);
-                    this.flames.emit(now, p.x + Math.cos(a) * r, 0.3, p.z + Math.sin(a) * r, WIND[0] * 0.3 + (R() - 0.5) * 1.5, 9 + 8 * R(), WIND[1] * 0.3 + (R() - 0.5) * 1.5,
+                    this.flames.emit(now, p.x + Math.cos(a) * r, 0.2 * s, p.z + Math.sin(a) * r, WIND[0] * 0.3 + (R() - 0.5) * 1.5, 9 + 8 * R(), WIND[1] * 0.3 + (R() - 0.5) * 1.5,
                         0.6 + 0.4 * R(), s, s * 0.35, 1.0, 0.5, 0.12, 0.55, 0.06, 0.01, -4, 0, 0.75);
+                    if (R() < 0.4) {   // a low wide fire bed joining the tongues
+                        const w = s * (1.4 + 0.5 * R());
+                        this.flames.emit(now, p.x + Math.cos(a) * r * 0.8, 0.24 * w, p.z + Math.sin(a) * r * 0.8, WIND[0] * 0.2, 2 + 2 * R(), WIND[1] * 0.2,
+                            0.45 + 0.25 * R(), w, w * 0.8, 1.3, 0.85, 0.3, 0.9, 0.3, 0.04, 0, 0, 0.5);
+                    }
+                    if (this.vfx && R() < 0.3) this.vfx.ember(now, p.x + Math.cos(a) * r, 1 + 3 * R(), p.z + Math.sin(a) * r, 1, WIND[0] * 0.5, WIND[1] * 0.5);
                 }
             }
             // the plume: puffs leave the fire zone rising, slow as they mix, spread with height, lean downwind
@@ -77,6 +85,10 @@ export class Plumes {
     }
 
     draw(now) {
+        if (this.vfx) for (const p of this.live) {   // the ground fire lights what is round it
+            const age = now - p.t0;
+            if (age >= 0 && age < FIRE_S) this.vfx.fireLight(p.x, 5, p.z, 42, 1.2 * Math.pow(1 - age / FIRE_S, 1.2));
+        }
         this.flames.flush(now);
         this.smoke.flush(now);
     }

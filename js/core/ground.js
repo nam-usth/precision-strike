@@ -13,24 +13,45 @@ const CLEARINGS = 8;           // burnt patches the grass stays away from
 
 const flat = new THREE.DataTexture(new Uint8Array([128, 128, 128, 128]), 1, 1, THREE.RGBAFormat);
 flat.needsUpdate = true;
+const noLake = new THREE.DataTexture(new Uint8Array(4), 1, 1, THREE.RGBAFormat);   // (no lake ever boiled: b 0)
+noLake.needsUpdate = true;
 const U = {
     terrainTex: { value: flat }, grassTex: { value: flat }, soilTex: { value: flat },
     groundHD: { value: 1 }, uTime: { value: 0 },
     uDesert: { value: 0 },   // the theme: 1 desert / badlands, 0 grass (both palettes live in the one shader)
     uGrassClear: { value: Array.from({ length: CLEARINGS }, () => new THREE.Vector3(0, 0, -1)) },   // x, z, radius
-    // lakes boiled dry by a nuke (Terrain.dryLake): x, z, radius (0: none), t0; uDryT: the game time
-    uDry: { value: Array.from({ length: 4 }, () => new THREE.Vector4(0, 0, 0, 0)) }, uDryT: { value: 0 },
+    // the lakes' timetable (Terrain.dryLake): per walking-grid cell r when its water boiled off, g when the water is
+    // back, b 1 once it has ever boiled; lakeGrid (x0, z0, 1 / cell), lakeN (nx, nz); uDryT: the game time
+    lakeTimes: { value: noLake }, lakeGrid: { value: new THREE.Vector4(0, 0, 1, 0) }, lakeN: { value: new THREE.Vector2(1, 1) },
+    uDryT: { value: 0 },
 };
-// A nuke in a lake (2026-12-10, owner: "the water boils away, then refills"): the water within r of ground zero
-// is gone by DRY_GROW s (a mud lakebed shows), stays gone DRY_HOLD s, then the lake fills back in from the shore
-// over DRY_REFILL s (the dry patch shrinks to nothing). dryRadius is the shader's rule (CAMPUS_FS) in JS.
-export const DRY_GROW = 2.5, DRY_HOLD = 25, DRY_REFILL = 45;
-export function dryRadius(r, age) {
-    if (age < 0) return 0;
-    if (age < DRY_GROW) return r * age / DRY_GROW;
-    if (age < DRY_GROW + DRY_HOLD) return r;
-    return r * Math.max(0, 1 - (age - DRY_GROW - DRY_HOLD) / DRY_REFILL);
-}
+// A nuke boils the lakes within its heat (2026-12-10, owner: "the water boils away; then the rest of the lake must
+// flow in and fill it"; and a nuke on land boils a lake near it as well). Each water cell of the walking grid within
+// r of ground zero boils off as the heat reaches it (DRY_GROW s from the centre out: a mud lakebed shows). Then the
+// lake left around the hole pours in: INFLOW_DELAY s after the boiling ends, a front runs from the water that is
+// left through the hole at INFLOW_SPEED u/s, along the lake (a Dijkstra over the dried cells from the wet cells
+// next to them), so it fills a bay from its mouth. A pond boiled dry all over has nothing to flow in from: it
+// refills (rain and ground water) after RAIN_REFILL s. The shader draws the front churning and the water it brings
+// silty for a while (CAMPUS_FS).
+export const DRY_GROW = 2.5, INFLOW_DELAY = 1.2, INFLOW_SPEED = 7, RAIN_REFILL = 70;
+const LAKE_NEVER = -1e9;
+// The timetable in the shader: per pixel the four nearest cells' states (dry, churning front, silty), blended
+// bilinearly (their times are not: a cell that never boiled has none). The time is jittered ±0.3 s by the noise so
+// the front is ragged, not the grid's.
+const LAKE_FS = /* glsl */`
+vec3 lakeState( vec2 p, float now ) {
+  vec2 g = ( p - lakeGrid.xy ) * lakeGrid.z - 0.5, i0 = floor( g ), f = g - i0;
+  vec3 acc = vec3( 0.0 );
+  for ( int j = 0; j < 2; j++ ) for ( int i = 0; i < 2; i++ ) {
+    vec4 T = texture2D( lakeTimes, ( i0 + vec2( float( i ), float( j ) ) + 0.5 ) / lakeN );
+    float dry = smoothstep( T.r, T.r + 0.6, now ) * ( 1.0 - smoothstep( T.g - 1.2, T.g, now ) );
+    float front = smoothstep( T.g - 0.35, T.g - 0.05, now ) * ( 1.0 - smoothstep( T.g + 0.05, T.g + 0.5, now ) );
+    float silt = smoothstep( T.g - 1.0, T.g, now ) * ( 1.0 - smoothstep( T.g, T.g + 18.0, now ) );
+    float w = ( i == 0 ? 1.0 - f.x : f.x ) * ( j == 0 ? 1.0 - f.y : f.y );
+    acc += w * T.b * vec3( dry, front, silt );
+  }
+  return acc;
+}`;
 
 // Ground themes (key G, through stage.setTheme): the light each returns to the stage. Only colours,
 // intensities and the sun's direction change; the field switches with the uDesert uniform.
@@ -440,17 +461,12 @@ const CAMPUS_FS = /* glsl */`
   float wpp = max( length( dFdx( vGroundW.xz ) ), length( dFdy( vGroundW.xz ) ) ) / 16.0;
   vec4 mk = texture2D( campusMask, vUv );
   float wat = smoothstep( 0.40, 0.62, mk.r ), lawn = mk.g * ( 1.0 - wat );
-  // boiled dry by a nuke (uDry): the lakebed shows where the water was
-  float dry = 0.0;
-  for ( int i = 0; i < 4; i++ ) {
-    if ( uDry[ i ].z <= 0.0 ) continue;
-    float age = uDryT - uDry[ i ].w, r = uDry[ i ].z;
-    float Rd = age < 0.0 ? 0.0 : age < ${DRY_GROW.toFixed(2)} ? r * age / ${DRY_GROW.toFixed(2)}
-             : r * clamp( 1.0 - ( age - ${(DRY_GROW + DRY_HOLD).toFixed(2)} ) / ${DRY_REFILL.toFixed(2)}, 0.0, 1.0 );
-    dry = max( dry, 1.0 - smoothstep( Rd - 6.0, Rd, length( vGroundW.xz - uDry[ i ].xy ) ) );
-  }
-  float bed = wat * dry;
-  wat *= 1.0 - dry;
+  // boiled dry by a nuke, and the lake flowing back in (lakeTimes): x dry, y the churning front, z silty
+  vec3 ls = vec3( 0.0 );
+  float lakeJit = ( texture2D( terrainTex, vGroundW.xz / 13.0 ).g - 0.5 ) * 0.6;   // (a mipmapped read: outside the branch)
+  if ( mk.r > 0.08 ) ls = lakeState( vGroundW.xz, uDryT + lakeJit );
+  float bed = smoothstep( 0.08, 0.45, mk.r ) * ls.x;   // (wider than the water: it covers the texture's pale-blue rim)
+  wat *= 1.0 - ls.x;
   Ground G = ground( vGroundW.xz / 16.0, -1.0, wpp );
   vec3 baked = diffuseColor.rgb;
   diffuseColor.rgb = mix( baked, baked * mix( vec3( 1.0 ), G.alb / vec3( 0.235, 0.30, 0.118 ), 0.8 ), lawn );
@@ -458,6 +474,8 @@ const CAMPUS_FS = /* glsl */`
   vec2 wq = vGroundW.xz;
   vec2 rg = ( texture2D( terrainTex, ROT1 * wq / 26.0 + vec2( 0.011, 0.004 ) * uTime ).ba * 2.0 - 1.0 ) * 0.09
           + ( texture2D( terrainTex, ROT2 * wq / 7.5 - vec2( 0.004, -0.013 ) * uTime ).ba * 2.0 - 1.0 ) * 0.05;
+  // the inflow churns: steeper, faster ripples at its front and while the water it brought settles
+  rg += ( texture2D( terrainTex, ROT3 * wq / 4.0 - vec2( 0.05, 0.03 ) * uTime ).ba * 2.0 - 1.0 ) * ( 0.12 * ls.y + 0.03 * ls.z );
   vec3 wN = normalize( vec3( -rg.x, 1.0, -rg.y ) );
   vec3 wV = normalize( cameraPosition - vGroundW );
   vec3 wR = reflect( -wV, wN );
@@ -471,6 +489,9 @@ const CAMPUS_FS = /* glsl */`
   float shore = 1.0 - smoothstep( 0.0, 0.09, abs( mk.r - 0.47 ) );
   float lap = 0.5 + 0.5 * sin( uTime * 1.3 - mk.r * 40.0 + texture2D( terrainTex, wq / 40.0 ).r * 6.0 );
   body = mix( body, vec3( 0.72, 0.76, 0.74 ), shore * lap * 0.35 * smoothstep( 0.4, 0.7, texture2D( terrainTex, wq / 3.0 ).r ) );
+  // the water that flowed back in: brown with the lakebed's silt, clearing; white foam where its front breaks
+  body = mix( body, vec3( 0.17, 0.135, 0.085 ), 0.75 * ls.z );
+  body = mix( body, vec3( 0.78, 0.77, 0.72 ), 0.7 * ls.y * smoothstep( 0.3, 0.7, texture2D( terrainTex, wq / 6.0 + uTime * 0.25 ).r ) );
   diffuseColor.rgb = mix( diffuseColor.rgb, body, wat );
   // the lakebed: wet dark mud, mottled, cracking paler as it dries
   float mn = texture2D( terrainTex, wq / 11.0 ).r, cr = texture2D( terrainTex, ROT3 * wq / 2.3 ).g;
@@ -483,9 +504,10 @@ export function patchCampusGround(m, mask) {
         Object.assign(sh.uniforms, U, { campusMask: { value: mask } });
         sh.vertexShader = 'varying vec3 vGroundW;\n' + sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
   vGroundW = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;`);
-        sh.fragmentShader = 'varying vec3 vGroundW;\nuniform sampler2D campusMask;\nuniform vec4 uDry[ 4 ];\nuniform float uDryT;\n' + sh.fragmentShader
+        sh.fragmentShader = 'varying vec3 vGroundW;\nuniform sampler2D campusMask, lakeTimes;\nuniform vec4 lakeGrid;\nuniform vec2 lakeN;\nuniform float uDryT;\n' + sh.fragmentShader
             .replace('#include <fog_pars_fragment>', `#include <fog_pars_fragment>
-${GROUND_FS}`)
+${GROUND_FS}
+${LAKE_FS}`)
             .replace('#include <map_fragment>', `#include <map_fragment>
 ${CAMPUS_FS}`)
             .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
@@ -497,7 +519,7 @@ ${CAMPUS_FS}`)
   #if NUM_DIR_LIGHTS > 0
   {
     vec3 wL = inverseTransformDirection( directionalLights[ 0 ].direction, viewMatrix );
-    float glint = pow( max( dot( wR, wL ), 0.0 ), 700.0 ) * 9.0;
+    float glint = pow( max( dot( wR, wL ), 0.0 ), 700.0 ) * 9.0 * ( 1.0 - 0.8 * max( ls.y, ls.z ) );   // (silty, churning water: dull)
     totalEmissiveRadiance += wat * ( ( 0.06 + 1.3 * wFres ) * wSky + glint * directionalLights[ 0 ].color * 0.45 );
   }
   #endif`);
@@ -781,17 +803,117 @@ export class Terrain {
         for (; n < CLEARINGS; n++) U.uGrassClear.value[n].z = -1;
     }
 
-    // A nuke boiled the lake dry within r of (x, z) at game time t0 (dryRadius): up to 4 at once, the oldest replaced.
+    // The lakes' timetable over the campus's walking grid (made on the first boil): T per cell [boiled at, water
+    // back at, ever boiled, 0], a float texture of it for the shader. null without the campus.
+    _lakeInit() {
+        if (this._lake !== undefined) return this._lake;
+        const c = this.campus;
+        if (!c?.nav || !c.water) return (this._lake = null);   // (wetAny: the lakes and the small pools)
+        const nav = c.nav, n = nav.nx * nav.nz, T = new Float32Array(n * 4);
+        for (let k = 0; k < n; k++) { T[k * 4] = LAKE_NEVER; T[k * 4 + 1] = LAKE_NEVER; }
+        const tex = new THREE.DataTexture(T, nav.nx, nav.nz, THREE.RGBAFormat, THREE.FloatType);
+        tex.magFilter = tex.minFilter = THREE.NearestFilter;
+        tex.needsUpdate = true;
+        U.lakeTimes.value = tex;
+        U.lakeGrid.value.set(nav.x0, nav.z0, 1 / nav.cell, 0);
+        U.lakeN.value.set(nav.nx, nav.nz);
+        return (this._lake = { nav, water: c.wetAny || c.water, T, tex });
+    }
+
+    // A nuke's heat boils the lake water within r of (x, z) (ground zero may be on land) at game time t0, and the
+    // lake left around it flows back in (see INFLOW_SPEED). Returns how many cells boiled (0: no water near).
     dryLake(x, z, r, t0) {
-        const D = U.uDry.value;
-        let k = D.findIndex(d => d.z <= 0 || dryRadius(d.z, t0 - d.w) <= 0 && t0 - d.w > DRY_GROW);
-        if (k < 0) { k = 0; for (let i = 1; i < D.length; i++) if (D[i].w < D[k].w) k = i; }
-        D[k].set(x, z, r, t0);
+        const L = this._lakeInit();
+        if (!L) return 0;
+        const { nav, water, T } = L, nx = nav.nx, nz = nav.nz, cell = nav.cell, c = { x: 0, z: 0 };
+        const dryAt = (k, t) => T[k * 4 + 2] > 0 && T[k * 4] <= t && t < T[k * 4 + 1];
+        const nbrs = (k, f) => {
+            const i = k % nx, j = (k - i) / nx;
+            for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+                if (!di && !dj) continue;
+                const ii = i + di, jj = j + dj;
+                if (ii >= 0 && jj >= 0 && ii < nx && jj < nz) f(jj * nx + ii, di && dj ? Math.SQRT2 * cell : cell);
+            }
+        };
+        // the water that boils: centre first, the edge DRY_GROW s later
+        const boil = new Map();
+        const i0 = Math.max(0, Math.floor((x - r - nav.x0) / cell)), i1 = Math.min(nx - 1, Math.floor((x + r - nav.x0) / cell));
+        const j0 = Math.max(0, Math.floor((z - r - nav.z0) / cell)), j1 = Math.min(nz - 1, Math.floor((z + r - nav.z0) / cell));
+        for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+            const k = j * nx + i;
+            if (!water[k]) continue;
+            nav.centre(k, c);
+            const d = Math.hypot(c.x - x, c.z - z);
+            if (d <= r) boil.set(k, t0 + DRY_GROW * d / r);
+        }
+        if (!boil.size) return 0;
+        // the inflow: from the wet water next to the hole, through the hole (Dijkstra, distances in u)
+        const tIn = t0 + DRY_GROW + INFLOW_DELAY, dist = new Map(), heap = [];
+        const push = (d, k) => {
+            heap.push([d, k]);
+            for (let a = heap.length - 1; a > 0;) { const p = (a - 1) >> 1; if (heap[p][0] <= heap[a][0]) break; [heap[p], heap[a]] = [heap[a], heap[p]]; a = p; }
+        };
+        const pop = () => {
+            const top = heap[0], last = heap.pop();
+            if (heap.length) {
+                heap[0] = last;
+                for (let a = 0; ;) {
+                    const l = 2 * a + 1, rr = l + 1;
+                    let m = a;
+                    if (l < heap.length && heap[l][0] < heap[m][0]) m = l;
+                    if (rr < heap.length && heap[rr][0] < heap[m][0]) m = rr;
+                    if (m === a) break;
+                    [heap[m], heap[a]] = [heap[a], heap[m]]; a = m;
+                }
+            }
+            return top;
+        };
+        for (const k of boil.keys()) nbrs(k, (q, w) => {
+            if (!boil.has(q) && water[q] && !dryAt(q, tIn) && w < (dist.get(k) ?? Infinity)) { dist.set(k, w); push(w, k); }
+        });
+        while (heap.length) {
+            const [d, k] = pop();
+            if (d > dist.get(k)) continue;
+            nbrs(k, (q, w) => {
+                if (!boil.has(q) || d + w >= (dist.get(q) ?? Infinity)) return;
+                dist.set(q, d + w); push(d + w, q);
+            });
+        }
+        // the timetable (a cell still dry from an earlier blast keeps its boil time and is back no sooner)
+        const set = (k, tb, tg) => {
+            const o = k * 4, was = dryAt(k, t0);
+            T[o] = was ? T[o] : tb;
+            T[o + 1] = Math.max(was ? T[o + 1] : -Infinity, tg);
+            T[o + 2] = 1;
+        };
+        for (const [k, tb] of boil) {
+            const d = dist.get(k);
+            set(k, tb, Math.max(tb + 0.6, d === undefined ? t0 + DRY_GROW + RAIN_REFILL : tIn + d / INFLOW_SPEED));
+        }
+        // the shore: two rings of land cells round the boiled water take its times (the slab's water, blurred,
+        // runs a little past the grid's water cells)
+        let ring = [...boil.keys()];
+        for (let pass = 0; pass < 2; pass++) {
+            const next = new Set();
+            for (const k of ring) nbrs(k, q => {
+                if (water[q] || boil.has(q) || next.has(q)) return;
+                const o = k * 4;
+                set(q, T[o], T[o + 1]);
+                next.add(q);
+            });
+            for (const q of next) boil.set(q, T[q * 4]);
+            ring = next;
+        }
+        L.tex.needsUpdate = true;
+        return boil.size;
     }
 
     // Is (x, z) a boiled-dry lakebed at game time t?
     isDry(x, z, t) {
-        return U.uDry.value.some(d => d.z > 0 && Math.hypot(x - d.x, z - d.y) < dryRadius(d.z, t - d.w));
+        const L = this._lake;
+        if (!L) return false;
+        const k = L.nav.index(x, z), o = k * 4;
+        return k >= 0 && L.T[o + 2] > 0 && L.T[o] <= t && t < L.T[o + 1];
     }
 
     setQuality(hi) {
