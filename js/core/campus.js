@@ -42,6 +42,9 @@ const WATER_MIN = 400;       // cells: smaller pale-blue patches of the ground t
 const OFF_SLAB = 255;      // a walking-grid cell off the slab, while the grid is read (BLOCKED after)
 const FILL_MIN = 0.5;       // a target's roof covers at least this share of its convex hull
 const MIN_TOP = 1;           // m: flatter "buildings" (the pool) are ground, not targets
+const SECTION_AREA = 2000;   // u²: scenery whose hull is this large (the covered walkway) is cut into sections
+const SECTION_U = 48;        // u: ... cut along a grid this wide ...
+const SECTION_MIN_AREA = 120; // u²: ... a piece with less roof than this joins the nearest larger one
 // The army's hotspots (armyRules.deploy): the plaza (game origin, the default view) and the open ground
 // nearest the middle of each of these building groups of scene.json, in the plaza's walkable area.
 const HOTSPOT_GROUPS = Object.freeze(['Courtyard buildings', 'Central buildings', 'Villas', 'Academic row', 'Dormitories']);
@@ -194,14 +197,19 @@ export class Campus {
         this._protos = protos;
         const records = this._buildingRecords(gltf.scene, meta);
         this.nav = this._buildNav(groundPx, records);
-        // targets: what fills at least FILL_MIN of its hull; the rest (a long covered walkway, a bridge) is scenery
-        // that still blocks the walking grid where it stands, but takes no damage (its hull would be a vast,
-        // mostly empty polygon)
+        // targets: what fills at least FILL_MIN of its hull; the rest (a long covered walkway, the basketball court)
+        // is scenery that still blocks the walking grid where it stands, but takes no damage as a whole (its hull
+        // would be a vast, mostly empty polygon)
         this.buildings = records.filter(b => b.fill >= FILL_MIN);
         this.scenery = records.filter(b => b.fill < FILL_MIN);
         for (const b of this.scenery) b.mesh.userData.building = false;
         this.hotspots = this._hotspots();
         this.gates = this._gates();
+        // ... except a long one (the covered walkway): it becomes a row of sections, each a target (the walking
+        // grid keeps the whole walkway's footprint; hotspots and gates are the whole buildings', above)
+        const long = this.scenery.filter(b => b.area >= SECTION_AREA);
+        this.scenery = this.scenery.filter(b => b.area < SECTION_AREA);
+        for (const b of long) this.buildings.push(...this._sections(b));
     }
 
     // The slab's triangles, game coordinates [[ax, az, bx, bz, cx, cz], ...] (onGround).
@@ -320,27 +328,162 @@ export class Campus {
         for (const b of meta.buildings) {
             const mesh = root.getObjectByName(b.id);
             if (!mesh || !mesh.isMesh) { console.warn('campus: building in scene.json but not in campus.glb:', b.id); continue; }
-            const p = mesh.geometry.attributes.position, idx = mesh.geometry.index, pts = [], P = [];
-            let top = 0;
-            mesh.updateWorldMatrix(true, false);
-            const v = new THREE.Vector3(), inv = this.root.matrixWorld.clone().invert();
-            for (let i = 0; i < p.count; i++) {
-                v.fromBufferAttribute(p, i).applyMatrix4(mesh.matrixWorld).applyMatrix4(inv);   // in the campus frame
-                P.push(v.x + ox, v.y, v.z + oz);
-                if (v.y > 0.3) pts.push([+(v.x + ox).toFixed(2), +(v.z + oz).toFixed(2)]);
-                top = Math.max(top, v.y);
-            }
-            const tris = [], n = idx ? idx.count : p.count, at = i => (idx ? idx.getX(i) : i);
-            for (let t = 0; t + 2 < n; t += 3) {
-                const a = at(t), b2 = at(t + 1), c2 = at(t + 2);
-                if (Math.max(P[a * 3 + 1], P[b2 * 3 + 1], P[c2 * 3 + 1]) > 0.3) tris.push([P[a * 3], P[a * 3 + 2], P[b2 * 3], P[b2 * 3 + 2], P[c2 * 3], P[c2 * 3 + 2]]);
-            }
-            if (top < MIN_TOP) continue;   // flat (the pool): ground, not a target
-            const hull = convexHull(pts);
-            if (hull.length < 3) { console.warn('campus: building with no footprint:', b.id); continue; }
-            const c = polygonCentroid(hull);
-            out.push({ id: b.id, label: b.label, group: b.group, mesh, hull, top, area: polygonArea(hull), cx: c.x, cz: c.z, tris, fill: 1 });
+            const rec = this._recordOf(mesh, b);
+            if (rec) out.push(rec);
         }
+        return out;
+    }
+
+    // The record of one building mesh (b: its scene.json entry { id, label, group }), or null if it is flat (the
+    // pool: ground, not a target) or has no footprint.
+    _recordOf(mesh, b) {
+        const ox = this.root.position.x, oz = this.root.position.z;
+        const p = mesh.geometry.attributes.position, idx = mesh.geometry.index, pts = [], P = [];
+        let top = 0;
+        mesh.updateWorldMatrix(true, false);
+        const v = new THREE.Vector3(), inv = this.root.matrixWorld.clone().invert();
+        for (let i = 0; i < p.count; i++) {
+            v.fromBufferAttribute(p, i).applyMatrix4(mesh.matrixWorld).applyMatrix4(inv);   // in the campus frame
+            P.push(v.x + ox, v.y, v.z + oz);
+            if (v.y > 0.3) pts.push([+(v.x + ox).toFixed(2), +(v.z + oz).toFixed(2)]);
+            top = Math.max(top, v.y);
+        }
+        const tris = [], n = idx ? idx.count : p.count, at = i => (idx ? idx.getX(i) : i);
+        for (let t = 0; t + 2 < n; t += 3) {
+            const a = at(t), b2 = at(t + 1), c2 = at(t + 2);
+            if (Math.max(P[a * 3 + 1], P[b2 * 3 + 1], P[c2 * 3 + 1]) > 0.3) tris.push([P[a * 3], P[a * 3 + 2], P[b2 * 3], P[b2 * 3 + 2], P[c2 * 3], P[c2 * 3 + 2]]);
+        }
+        if (top < MIN_TOP) return null;
+        const hull = convexHull(pts);
+        if (hull.length < 3) { console.warn('campus: building with no footprint:', b.id); return null; }
+        const c = polygonCentroid(hull);
+        return { id: b.id, label: b.label, group: b.group, mesh, hull, top, area: polygonArea(hull), cx: c.x, cz: c.z, tris, fill: 1 };
+    }
+
+    // A long, thin structure (the covered walkway, owner 2026-12-10: "it is immortal") as a row of targets: its
+    // mesh cut along the lines of a SECTION_U grid on the ground (each triangle clipped to the cells it crosses,
+    // every attribute interpolated), each cell's piece its own mesh (same material, same transform) and record; a
+    // piece whose roof covers less than SECTION_MIN_AREA joins the nearest larger one. The grid is turned to the
+    // structure's own square (its longest edges' direction, modulo 90°) and shifted so that its two main runs (the
+    // walkway's two legs) lie along the middle of a row and of a column of cells: the cuts go straight across.
+    // A bomb brings down the sections it reaches, not the whole walkway.
+    _sections(rec) {
+        const src = rec.mesh, geo = src.geometry.index ? src.geometry.toNonIndexed() : src.geometry;
+        const names = Object.keys(geo.attributes), A = names.map(n => geo.attributes[n]);
+        src.updateWorldMatrix(true, false);
+        const toCampus = this.root.matrixWorld.clone().invert().multiply(src.matrixWorld);
+        const ox = this.root.position.x, oz = this.root.position.z, v = new THREE.Vector3();
+        const P = geo.attributes.position, nt = P.count / 3, G = [];
+        for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i).applyMatrix4(toCampus); G.push(v.x + ox, v.z + oz, v.y); }
+        // the structure's square: the direction (mod 90°, 1° bins, smoothed over ±2°) its roof edges run, by length
+        const bins = new Float64Array(90);
+        for (let t = 0; t < nt; t++) for (let k = 0; k < 3; k++) {
+            const a = 3 * t + k, b = 3 * t + (k + 1) % 3;
+            if (G[a * 3 + 2] < 0.3 || G[b * 3 + 2] < 0.3) continue;
+            const dx = G[b * 3] - G[a * 3], dz = G[b * 3 + 1] - G[a * 3 + 1], L = Math.hypot(dx, dz);
+            const deg = ((Math.atan2(dz, dx) * 180 / Math.PI) % 90 + 90) % 90;
+            bins[Math.floor(deg) % 90] += L;
+        }
+        let peak = 0, best = -1;
+        for (let d = 0; d < 90; d++) {
+            let w = 0;
+            for (let e = -2; e <= 2; e++) w += bins[(d + e + 90) % 90];
+            if (w > best) { best = w; peak = d + 0.5; }
+        }
+        const ca = Math.cos(peak * Math.PI / 180), sa = Math.sin(peak * Math.PI / 180);
+        const U = SECTION_U;
+        // where the runs lie: the most-roofed line across each axis (2 u bins of the rotated coordinates)
+        const hu = new Map(), hw = new Map();
+        for (let i = 0; i < P.count; i++) {
+            if (G[i * 3 + 2] < 0.3) continue;
+            const u = G[i * 3] * ca + G[i * 3 + 1] * sa, w = -G[i * 3] * sa + G[i * 3 + 1] * ca;
+            const ku = Math.round(u / 2), kw = Math.round(w / 2);
+            hu.set(ku, (hu.get(ku) || 0) + 1); hw.set(kw, (hw.get(kw) || 0) + 1);
+        }
+        const mode = h => { let k0 = 0, n0 = -1; for (const [k, n] of h) if (n > n0) { n0 = n; k0 = k; } return k0 * 2; };
+        const u0 = mode(hu) - U / 2, w0 = mode(hw) - U / 2;   // grid lines at u0 + iU, w0 + jU
+        // a vertex: [u, w, gy, ...every attribute's components] (u, w: the turned, shifted ground coordinates)
+        const vert = i => {
+            const x = G[i * 3], z = G[i * 3 + 1];
+            const out = [x * ca + z * sa - u0, -x * sa + z * ca - w0, G[i * 3 + 2]];
+            for (const a of A) for (let j = 0; j < a.itemSize; j++) out.push(a.array[i * a.itemSize + j]);
+            return out;
+        };
+        const lerp = (p, q, t) => p.map((x, k) => x + (q[k] - x) * t);
+        // the part of a polygon where coordinate c (0: x, 1: z) is >= lo (sign 1) or <= hi (sign -1)
+        const clip = (poly, c, at, sign) => {
+            const out = [];
+            for (let k = 0; k < poly.length; k++) {
+                const p = poly[k], q = poly[(k + 1) % poly.length];
+                const dp = sign * (p[c] - at), dq = sign * (q[c] - at);
+                if (dp >= 0) out.push(p);
+                if ((dp >= 0) !== (dq >= 0)) out.push(lerp(p, q, dp / (dp - dq)));
+            }
+            return out;
+        };
+        const cells = new Map();
+        for (let t = 0; t < P.count; t += 3) {
+            const tri = [vert(t), vert(t + 1), vert(t + 2)];
+            const xs = tri.map(p => p[0]), zs = tri.map(p => p[1]);
+            const i0 = Math.floor(Math.min(...xs) / U), i1 = Math.floor(Math.max(...xs) / U);
+            const j0 = Math.floor(Math.min(...zs) / U), j1 = Math.floor(Math.max(...zs) / U);
+            for (let i = i0; i <= i1; i++) {
+                let px = tri;
+                if (i0 !== i1) px = clip(clip(tri, 0, i * U, 1), 0, (i + 1) * U, -1);
+                if (px.length < 3) continue;
+                for (let j = j0; j <= j1; j++) {
+                    let pz = px;
+                    if (j0 !== j1) pz = clip(clip(px, 1, j * U, 1), 1, (j + 1) * U, -1);
+                    if (pz.length < 3) continue;
+                    const key = i + ',' + j;
+                    if (!cells.has(key)) cells.set(key, { polys: [], roof: 0, x: (i + 0.5) * U, z: (j + 0.5) * U });
+                    const c = cells.get(key);
+                    c.polys.push(pz);
+                    if (Math.max(...pz.map(p => p[2])) > 0.3) {   // its area seen from above (roofs, decks)
+                        let ar = 0;
+                        for (let k = 1; k + 1 < pz.length; k++) ar += Math.abs((pz[k][0] - pz[0][0]) * (pz[k + 1][1] - pz[0][1]) - (pz[k + 1][0] - pz[0][0]) * (pz[k][1] - pz[0][1])) / 2;
+                        c.roof += ar;
+                    }
+                }
+            }
+        }
+        const parts = [...cells.values()], big = parts.filter(c => c.roof >= SECTION_MIN_AREA);
+        if (!big.length) return [rec];
+        for (const c of parts) {
+            if (c.roof >= SECTION_MIN_AREA) continue;
+            let best = big[0];
+            for (const d of big) if (Math.hypot(d.x - c.x, d.z - c.z) < Math.hypot(best.x - c.x, best.z - c.z)) best = d;
+            best.polys.push(...c.polys);
+        }
+        // numbered from one end of the walkway (along its longer side)
+        const spanX = Math.max(...big.map(c => c.x)) - Math.min(...big.map(c => c.x));
+        const spanZ = Math.max(...big.map(c => c.z)) - Math.min(...big.map(c => c.z));
+        big.sort((p, q) => spanX >= spanZ ? p.x - q.x || p.z - q.z : p.z - q.z || p.x - q.x);
+        const out = [];
+        big.forEach((c, k) => {
+            const tris = [];
+            for (const p of c.polys) for (let q = 1; q + 1 < p.length; q++) tris.push(p[0], p[q], p[q + 1]);
+            const g = new THREE.BufferGeometry();
+            let o = 3;
+            A.forEach((a, n) => {
+                const m = a.itemSize, arr = new Float32Array(tris.length * m);
+                tris.forEach((p, w) => { for (let j = 0; j < m; j++) arr[w * m + j] = p[o + j]; });
+                o += m;
+                g.setAttribute(names[n], new THREE.BufferAttribute(arr, m));
+            });
+            const m = new THREE.Mesh(g, src.material);
+            m.name = `${rec.id}_${k + 1}`;
+            m.position.copy(src.position); m.quaternion.copy(src.quaternion); m.scale.copy(src.scale);
+            m.castShadow = src.castShadow; m.receiveShadow = src.receiveShadow;
+            m.userData.building = true;
+            src.parent.add(m);
+            const r = this._recordOf(m, { id: m.name, label: `${rec.label}, section ${k + 1}`, group: rec.group });
+            if (r) out.push(r); else { src.parent.remove(m); g.dispose(); }
+        });
+        if (!out.length) return [rec];
+        src.parent.remove(src);
+        if (geo !== src.geometry) geo.dispose();
+        src.geometry.dispose();
         return out;
     }
 

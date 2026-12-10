@@ -1,3 +1,17 @@
+# CHANGES — The walkway can be destroyed, sharper light (2026-12-10)
+
+- **The covered walkway is a target** (owner: it was immortal). It was scenery because its roof fills only 8% of
+  its convex hull. Now it is cut into 11 sections (`campus._sections`): its triangles are clipped along a 48 u
+  grid turned to the walkway's direction (its roof edges' mean angle modulo 90°) and shifted so that each leg runs
+  down the middle of a row of cells, every vertex attribute interpolated; each section is its own mesh and
+  record, 300 HP. A bomb on the walkway brings down the section it hits. The HUD counts 45 targets.
+- **Sharper shadows**: the sun's shadow camera fits the campus (`Stage.fitShadow`, 898 × 675 u) instead of
+  ±800 u, and the map is 4096² on HIGH: 0.22 u a texel, was 0.78. Normal bias 0.6 → 0.25. The nuke's light
+  direction now subtracts the sun's target.
+- **Contact shadows**: a soft dark band round each building's footprint (3 u + 0.22 × height, at most 9 u),
+  darkest at the wall; one mesh for all, faded per building as it collapses and back as it is rebuilt.
+- **Grade**: the composite adds an S-curve on the luminance (0.35) and saturation 1.06; vignette 0.08 → 0.14.
+
 # CHANGES — The new HUD, the campus viewer's camera (2026-12-09)
 
 - HUD laid out after the owner's mock-up: score card top left, campus destruction top centre, flight-paths switch

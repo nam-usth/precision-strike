@@ -11,6 +11,8 @@ export const GROUND_SIZE = 1000;
 const GRASS_THEME = { sky: 0x8fb8d8, fogNear: 900, fogFar: 2600, ambient: [0x99aabb, 0.7], sun: [0xfff4cc, 1.8],
                       fill: [0x4488cc, 0.5], sunDir: null };
 const SUN_POS = [420, 720, 270], SUN_DIST = 900;
+const SHADOW_MAP = 4096;          // texels a side (HIGH only: LOW has no shadows)
+const SHADOW_NORMAL_BIAS = 0.25;  // u, once fitShadow has made the texels small (0.6 for the ±800 field)
 
 const CAMERA_RATE = 9;   // 1/s: how fast the view eases to where the input put it
 const DEG = Math.PI / 180;
@@ -65,7 +67,9 @@ export class Stage {
         this.sun = new THREE.DirectionalLight(GRASS_THEME.sun[0], GRASS_THEME.sun[1]);
         this.sun.position.set(...SUN_POS);
         this.sun.castShadow = true;
-        this.sun.shadow.mapSize.set(2048, 2048);
+        this.sun.shadow.mapSize.set(SHADOW_MAP, SHADOW_MAP);
+        this.scene.add(this.sun.target);   // (fitShadow moves it to the campus's middle)
+        this._shadowBox = null;
         const s = this.sun.shadow.camera;
         s.left = s.bottom = -800;
         s.right = s.top = 800;
@@ -98,6 +102,8 @@ export class Stage {
         this.fill.color.setHex(t.fill[0]); this.fill.intensity = t.fill[1];
         if (t.sunDir) this.sun.position.set(...t.sunDir).normalize().multiplyScalar(SUN_DIST);
         else this.sun.position.set(...SUN_POS);
+        this.sun.position.add(this.sun.target.position);
+        if (this._shadowBox) this.fitShadow(this._shadowBox);
         return th;
     }
 
@@ -266,6 +272,29 @@ export class Stage {
 
     // Replace the overview (key C's other view, and the one the game opens on) by view v, in setView's units:
     // the campus viewer's home view (campus.homeView).
+    // The sun's shadow over just this box (game coordinates { x0, x1, z0, z1, top }: the campus) rather than the
+    // whole ±800 field: the shadow map's texels go to the campus (2048² over 1600 u was 0.8 u a texel, the walls'
+    // shadows soft and pale; this, with SHADOW_MAP 4096, about 0.2 u). The light keeps its direction.
+    fitShadow(box) {
+        this._shadowBox = { ...box };
+        const sun = this.sun, dir = sun.position.clone().sub(sun.target.position).normalize();
+        const c = new THREE.Vector3((box.x0 + box.x1) / 2, 0, (box.z0 + box.z1) / 2);
+        sun.target.position.copy(c);
+        sun.position.copy(c).addScaledVector(dir, SUN_DIST);
+        sun.target.updateMatrixWorld(); sun.updateMatrixWorld();
+        const view = new THREE.Matrix4().lookAt(sun.position, c, new THREE.Vector3(0, 1, 0)).setPosition(sun.position).invert();
+        const lo = new THREE.Vector3(Infinity, Infinity, Infinity), hi = lo.clone().negate(), p = new THREE.Vector3();
+        for (const x of [box.x0, box.x1]) for (const z of [box.z0, box.z1]) for (const y of [0, box.top]) {
+            p.set(x, y, z).applyMatrix4(view); lo.min(p); hi.max(p);
+        }
+        const s = sun.shadow.camera, pad = 4;
+        s.left = lo.x - pad; s.right = hi.x + pad; s.bottom = lo.y - pad; s.top = hi.y + pad;
+        s.near = Math.max(1, -hi.z - 50); s.far = -lo.z + 50;
+        s.updateProjectionMatrix();
+        sun.shadow.normalBias = SHADOW_NORMAL_BIAS;
+        sun.shadow.needsUpdate = true;
+    }
+
     setOverview(v) { this._overview = { ...v, target: { ...v.target } }; }
 
     // Open on the overview (the game calls it once the campus is in). Returns 'overview'.

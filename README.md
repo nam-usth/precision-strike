@@ -132,7 +132,7 @@ screen flash appear only in the overview (C).
 
 ## The buildings
 
-The campus's 34 buildings are targets (`js/entities/buildingRules.js` rules,
+The campus's 34 buildings and the 11 sections of the covered walkway are targets (`js/entities/buildingRules.js` rules,
 `js/entities/buildings.js` drawing). A building has hit points from its size,
 HP = clamp(200 + area × height / 50, 300, 3000): a small block falls to one bomb,
 a villa or a dormitory to two, the hall to five, the USTH tower to seven. A bomb deals 400 to a
@@ -199,7 +199,10 @@ water, pale grey is paved, beige is a footpath). The army's hotspots are the pla
 nearest the middle of five building groups of `scene.json` (courtyard, central, villas, academic row,
 dormitories), so a re-export moves them with the buildings. A building whose roof covers less than half of
 its convex hull (the long covered walkway, the sports court) is scenery: it blocks the walking grid where it
-stands but is not a target; the pool is ground. If the export's slab moves, the console warns that ZONE and
+stands but is not a target as a whole; the pool is ground. A large one (the walkway: two perpendicular legs) is
+cut into sections, each a target: its triangles are clipped along a 48 u grid turned to the walkway's own
+direction and shifted so each leg runs down the middle of a row of cells (`campus._sections`), so a bomb
+brings down the stretch it hits and the rest stands. If the export's slab moves, the console warns that ZONE and
 ANCHOR in `campus.js` need a new look. GLTFLoader comes from the three.js 0.128 CDN, like three.js itself. If the campus fails to load,
 the status line says so, the grassland is drawn and the army patrols open ground around the origin.
 
@@ -208,6 +211,8 @@ the status line says so, the grassland is drawn and the army patrols open ground
 Ported from the author's Defense of the Dominion (`F:/Code/Applications/defense-of-the-dominion`), scaled to this world (16 × that game's).
 
 - **HDR** (`js/core/post.js`): the scene renders into a float target (R11G11B10F, 4× MSAA on HIGH), then a bloom chain and a hue-preserving tone curve. Lit surfaces are clamped at 1, so only emitters bloom. MSAA switches itself off for the session if the game stays under 45 FPS.
+- **Shadows**: the sun's shadow map (4096² on HIGH) covers just the campus (`Stage.fitShadow`), about 0.2 u a texel; every building has a soft contact shadow where its walls meet the ground, which fades as it collapses (`buildings.js`, one mesh for all).
+- **Grade** (`post.js`): an S-curve on the luminance and a touch more saturation in the composite, so the hazy midtones read firmer and the hue is kept.
 - **Light** (`js/core/sky-light.js`): a low sun with long shadows, drifting cloud shadows, ambient by which way a surface faces, the sky mirrored on polished surfaces, fog by distance from the map's centre.
 - **Terrain** (`js/core/ground.js`): the field is drawn by a shader from three tiling maps and runs on into the fog; 3D grass tufts; instanced chiselled boulders kept clear of the army's posts.
 - **Fighter materials** (`js/core/assets.js`): DXT5nm normal maps with Z rebuilt, and the diffuse alpha as a team-colour mask.

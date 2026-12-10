@@ -31,6 +31,9 @@ const SOOT_BAND = 1.8;             // u below the torn edge that is soot-black
 const EMBER_S = 18;                // s the torn edges glow after the collapse
 const GRAVITY = 9.8;               // u/s²: falling slabs (1 u = 1 m)
 const SCORCH_W = 9;                // u: the scorch mark past the footprint
+// contact shadow (ambient occlusion where the walls meet the ground): a band round each footprint, darkest at the
+// wall, AO_W (+ AO_W_TOP × height, at most AO_W_MAX) wide; gone as the walls come down, back as they rise again
+const AO_W = 3, AO_W_TOP = 0.22, AO_W_MAX = 9, AO_DARK = 0.5;
 const CHAR = [0.30, 0.27, 0.25];   // colour multiplier of a building burnt to its last hit point
 const HIT_FLASH_S = 0.25, HIT_FLASH = [1.6, 1.15, 0.8];
 const FIRE_BELOW = 0.75;           // a building burns below this fraction of its HP
@@ -206,6 +209,49 @@ function slabGeometry() {
     return g;
 }
 
+// The contact shadows of all the buildings in one mesh: per building a band from its hull outward (each corner moved
+// out along the mean of its two edges' normals), attributes aA (1 at the wall, 0 outside) and aB (the building's
+// index: uAlive[aB] scales it).
+function contactGeometry(list) {
+    const P = [], A = [], B = [];
+    list.forEach((b, i) => {
+        const h = b.hull, n = h.length, w = Math.min(AO_W_MAX, AO_W + AO_W_TOP * b.top);
+        let area2 = 0;
+        for (let k = 0; k < n; k++) { const [ax, az] = h[k], [bx, bz] = h[(k + 1) % n]; area2 += ax * bz - bx * az; }
+        const s = area2 >= 0 ? 1 : -1;   // outward normal of edge (dx, dz): s × (dz, -dx)
+        const nrm = k => { const [ax, az] = h[k], [bx, bz] = h[(k + 1) % n], L = Math.hypot(bx - ax, bz - az) || 1; return [s * (bz - az) / L, -s * (bx - ax) / L]; };
+        const out = h.map((p, k) => {
+            const a = nrm((k - 1 + n) % n), c = nrm(k);
+            let mx = a[0] + c[0], mz = a[1] + c[1];
+            const L = Math.hypot(mx, mz) || 1, cos = Math.max(0.5, (mx * c[0] + mz * c[1]) / L);
+            mx /= L; mz /= L;
+            return [p[0] + mx * w / cos, p[1] + mz * w / cos];
+        });
+        const v = (x, z, a) => { P.push(x, 0, z); A.push(a); B.push(i); };
+        for (let k = 0; k < n; k++) {
+            const j = (k + 1) % n;
+            v(h[k][0], h[k][1], 1); v(out[k][0], out[k][1], 0); v(out[j][0], out[j][1], 0);
+            v(h[k][0], h[k][1], 1); v(out[j][0], out[j][1], 0); v(h[j][0], h[j][1], 1);
+        }
+    });
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+    g.setAttribute('aA', new THREE.Float32BufferAttribute(A, 1));
+    g.setAttribute('aB', new THREE.Float32BufferAttribute(B, 1));
+    return g;
+}
+function contactMaterial(n) {
+    return new THREE.ShaderMaterial({
+        uniforms: { uAlive: { value: new Float32Array(n) } },
+        vertexShader: `#define N ${Math.max(1, n)}
+uniform float uAlive[N]; attribute float aA, aB; varying float vA;
+void main() { vA = aA * uAlive[int(aB + 0.5)]; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+        fragmentShader: `varying float vA;
+void main() { gl_FragColor = vec4(0.0, 0.0, 0.0, vA * vA * ${AO_DARK.toFixed(3)}); }`,
+        transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2,
+    });
+}
+
 // the scorch mark: the footprint (alpha 1) and a band SCORCH_W past it fading out, one triangle fan
 function scorchGeometry(hull, cx, cz, seed) {
     const ring = outline(hull), n = ring.length, P = [], A = [];
@@ -352,6 +398,13 @@ export class Buildings {
         this.chunks.instanceMatrix.needsUpdate = true;
         if (this.chunks.instanceColor) this.chunks.instanceColor.needsUpdate = true;
         scene.add(this.chunks);
+        this.contact = new THREE.Mesh(contactGeometry(this.list), contactMaterial(this.list.length));
+        this.contact.material.uniforms.uAlive.value.fill(1);
+        this.contact.position.y = 0.04;
+        this.contact.renderOrder = -2;
+        this.contact.frustumCulled = false;
+        this.contact.name = 'contact-shadows';
+        scene.add(this.contact);
         this.bars = new ArmyBars(scene, this.list.length);
         this.bars.mesh.name = 'building-bars';
         this._rubbleDirty = false;
@@ -504,6 +557,9 @@ export class Buildings {
                 U.uEmber.value = 0;
             } else { U.uLift.value = 1e5; U.uRuined.value = 0; U.uEmber.value = 0; }
             mesh.userData.ruin = !b.alive;
+            // its contact shadow: fades as the walls come down, back as they rise
+            this.contact.material.uniforms.uAlive.value[b.index] = fell >= 0 ? 1 - clamp(fell / COLLAPSE_S, 0, 1)
+                : rise >= 0 && rise < RISE_S ? rise / RISE_S : 1;
             // trees on its roof (campus.plantTrees): gone from the first moment of the collapse until it stands again
             const roofUp = fell < 0 && !(rise >= 0 && rise < RISE_S);
             for (const t of v.rec.roofTrees || []) t.visible = roofUp;

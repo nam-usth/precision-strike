@@ -19,6 +19,7 @@ const QUALITY = {
     HIGH: { samples: 4, levels: 6, div: 2, gain: 1 },
     LOW:  { samples: 0, levels: 4, div: 4, gain: 1.3 },
 };
+const GRADE = { contrast: 0.35, saturation: 1.06 };   // the composite's S-curve (0: none) and saturation (1: none)
 const FORMATS = [['R11F_G11F_B10F', THREE.RGBAFormat], [null, THREE.RGBAFormat]];   // (null: RGBA16F, twice the memory)
 
 const VS = 'varying vec2 vUv;\nvoid main() { vUv = position.xy * 0.5 + 0.5; gl_Position = vec4( position.xy, 0.0, 1.0 ); }';
@@ -68,7 +69,7 @@ const FS_UP = `uniform sampler2D uSrc; uniform vec2 uTexel;
 // above it the brightest channel rolls off and the others keep their ratio, so fire stays
 // orange; only very hot light (> ~4) runs on to white. Then the vignette and a dither.
 const FS_COMPOSITE = `uniform sampler2D uScene, uBloom; uniform vec2 uBloomTexel;
-    uniform float uBloomStrength, uExposure, uKnee, uAspect, uVignette;
+    uniform float uBloomStrength, uExposure, uKnee, uAspect, uVignette, uContrast, uSat;
     uniform vec3 uFlashColor; uniform vec2 uFlashPos; uniform float uFlashRadius, uFlashGlobal;   // the nuke's flash (nuke.js)
     varying vec2 vUv;
     float ign( vec2 p ) { return fract( 52.9829189 * fract( dot( p, vec2( 0.06711056, 0.00583715 ) ) ) ); }
@@ -87,6 +88,12 @@ const FS_COMPOSITE = `uniform sampler2D uScene, uBloom; uniform vec2 uBloomTexel
         c *= mt / m;
         c = mix( c, vec3( mt ), clamp( ( m - 4.0 ) / 8.0, 0.0, 1.0 ) );   // white-hot
       }
+      // the grade: an S-curve on the luminance (deeper shadows, the hazy midtones firmer; the hue kept), a touch
+      // more colour
+      float l = dot( c, vec3( 0.2126, 0.7152, 0.0722 ) );
+      float ls = clamp( l, 0.0, 1.0 ), lc = mix( ls, ls * ls * ( 3.0 - 2.0 * ls ), uContrast );
+      c *= ( lc + max( l - 1.0, 0.0 ) ) / max( l, 1e-4 );
+      c = max( mix( vec3( dot( c, vec3( 0.2126, 0.7152, 0.0722 ) ) ), c, uSat ), vec3( 0.0 ) );
       float r = length( ( vUv - 0.5 ) * vec2( uAspect, 1.0 ) ) / length( vec2( 0.5 * uAspect, 0.5 ) );
       c *= 1.0 - uVignette * smoothstep( 0.6, 1.1, r );
       gl_FragColor = vec4( c + ( ign( gl_FragCoord.xy ) - 0.5 ) / 255.0, 1.0 );
@@ -113,7 +120,8 @@ export class Post {
         this.down = mat(FS_DOWN, srcU());
         this.up = mat(FS_UP, srcU(), true);
         this.comp = mat(FS_COMPOSITE, { uScene: { value: null }, uBloom: { value: null }, uBloomTexel: { value: new THREE.Vector2() },
-            uBloomStrength: { value: .6 }, uExposure: { value: 1 }, uKnee: { value: .9 }, uAspect: { value: 1 }, uVignette: { value: .08 },
+            uBloomStrength: { value: .6 }, uExposure: { value: 1 }, uKnee: { value: .9 }, uAspect: { value: 1 }, uVignette: { value: .14 },
+            uContrast: { value: GRADE.contrast }, uSat: { value: GRADE.saturation },
             uFlashColor: { value: new THREE.Color(0, 0, 0) }, uFlashPos: { value: new THREE.Vector2(.5, .5) }, uFlashRadius: { value: .35 }, uFlashGlobal: { value: 0 } });
 
         // one triangle over the whole target

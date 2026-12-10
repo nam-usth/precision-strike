@@ -627,7 +627,7 @@ export class Nuke {
             U.uAge.value = age; U.uFront.value = nk.frontR(age);
             U.uK.value = _sstep(.1, .45, age) * (1 - _sstep(nk.SCAR_END - 5, nk.SCAR_END, age));
         }
-        if (this.blasts.length) this._lightV.value.copy(stage.sun.position).transformDirection(cam.matrixWorldInverse);
+        if (this.blasts.length) this._lightV.value.copy(stage.sun.position).sub(stage.sun.target.position).transformDirection(cam.matrixWorldInverse);
         for (const s of [this._puffs, this._glow, this._fire]) this._upload(s, cam.matrixWorldInverse.elements);
         this._drawLight(now, hdr);
         this._drawFlash(now, hdr);

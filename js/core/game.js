@@ -138,6 +138,7 @@ export class Game {
         // the game opens on the whole campus from high up (after the hub: its camera layer sets the close-up as the
         // default view, key C)
         if (campusOk && this.campus.homeView) this.stage.setOverview(this.campus.homeView);   // the campus viewer's home view
+        if (campusOk) this.stage.fitShadow({ ...ZONE, top: Math.max(30, ...this.campus.buildings.map(b => b.top)) + 5 });   // a sharp shadow over the campus
         if (campusOk) this.view = this.stage.showOverview();
 
         if (this.campus) this.buildings = withRandom(mulberry32(0xb11d), () => new Buildings(this, this.campus.buildings));
