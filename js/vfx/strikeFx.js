@@ -229,10 +229,10 @@ export class StrikeFX {
     }
 
     // ------------------------------------------------------------------ events
-    // info: { x, z, t0, squad }. Layers read x, z, t0 and seed (the column is world-vertical: no direction).
+    // info: { x, y, z, t0, squad } (y: the height it bursts at, a roof's; default 0). Layers read x, y, z, t0 and seed (the column is world-vertical: no direction).
     impact(info) {
         const id = this.counts.impact++;
-        const ev = { id, seed: C.hashInt(id + 1), t0: info.t0, x: info.x, y: 0, z: info.z, squad: info.squad ?? null };
+        const ev = { id, seed: C.hashInt(id + 1), t0: info.t0, x: info.x, y: info.y || 0, z: info.z, squad: info.squad ?? null };
         if (this.firstImpactT0 === null) this.firstImpactT0 = ev.t0;
         for (const rec of this.layers) this._call(rec, 'impact', ev);
         return ev;

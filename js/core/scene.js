@@ -1,7 +1,7 @@
 // scene.js — renderer, lights, terrain and the orbit camera. The scene is
 // display-referred (as Defense of the Dominion): colours go to the screen as
 // authored, and post.js rolls off only what emitters push past 1.
-import './sky-light.js';   // (patches the shader chunks: before any material compiles)
+import { SKY } from './sky-light.js';   // (patches the shader chunks: before any material compiles)
 import { Post, HDR_SUPPORTED } from './post.js';
 import * as Ground from './ground.js';
 import { PARTICLE_SUN } from './vfx.js';   // a namespace import: a missing export cannot break the link
@@ -144,7 +144,7 @@ export class Stage {
     // overview. Left click is reserved for calling strikes.
     _initCamera() {
         const v = VIEWS.sc2;
-        this._default = { ...v, target: { ...v.target } };   // what resetView() returns to (setView asDefault replaces it)
+        this._default = { ...v, target: { ...v.target } };   // what goView('default') returns to (setView asDefault replaces it)
         // the current view eases toward these targets (input only moves the targets)
         this._radius = this._radiusT = v.radius;
         this._theta = this._thetaT = v.theta * DEG;
@@ -168,6 +168,9 @@ export class Stage {
             else if (e.button === 1) { pan = { x: e.clientX, y: e.clientY }; dom.setPointerCapture(e.pointerId); e.preventDefault(); }
         });
         dom.addEventListener('pointermove', e => {
+            // a button let go while another is still down gives no pointerup, only this
+            if (!(e.buttons & 2)) drag = null;
+            if (!(e.buttons & 4)) pan = null;
             if (drag) {
                 this._thetaT -= (e.clientX - drag.x) * 0.005;
                 this._phiT = clamp(this._phiT - (e.clientY - drag.y) * 0.005, 0.15, Math.PI / 2 - 0.05);
@@ -181,6 +184,7 @@ export class Stage {
             }
         });
         dom.addEventListener('pointerup', e => { if (e.button === 2) drag = null; if (e.button === 1) pan = null; });
+        dom.addEventListener('pointercancel', () => { drag = pan = null; });
         dom.addEventListener('wheel', e => {
             e.preventDefault();
             this._radiusT = clamp(this._radiusT * (1 + Math.sign(e.deltaY) * 0.1), 120, 1500);
@@ -207,7 +211,7 @@ export class Stage {
 
     // Set the view. Angles in DEGREES (phi: pitch below the horizon, theta: yaw, 0 = camera on +z looking
     // at −z), radius in u, fov in degrees (vertical), target {x, z}. Eased unless snap; fov is applied at
-    // once (SPEC 2.10) unless easeFov (resetView uses it, so key C glides). asDefault: resetView() (key C)
+    // once (SPEC 2.10) unless easeFov (goView uses it, so key C glides). asDefault: goView('default') (key C)
     // returns here. Missing fields keep their current value.
     setView({ phi, theta, radius, fov, target, snap = false, asDefault = false, easeFov = false } = {}) {
         if (phi != null) this._phiT = clamp(phi * DEG, 0.15, Math.PI / 2 - 0.05);
@@ -234,13 +238,15 @@ export class Stage {
                  target: { x: this._txT, z: this._tzT } };
     }
 
-    // Key C: back to the default view; if already there, to the old overview. Returns 'default' | 'overview'.
-    resetView() {
-        const d = this._default, v = this.view;
-        const at = Math.abs(v.phi - d.phi) < 0.5 && Math.abs(v.theta - d.theta) < 0.5 && Math.abs(v.radius - d.radius) < 1
-                && Math.abs(v.fov - d.fov) < 0.1 && Math.abs(v.target.x - d.target.x) < 1 && Math.abs(v.target.z - d.target.z) < 1;
-        this.setView({ ...(at ? this._overview : d), easeFov: true });
-        return at ? 'overview' : 'default';
+    // Key C and the settings menu: glide to the campus view ('overview') or the close-up ('default'). The close-up
+    // opens where the campus view was looking, if it was moved (a click on the minimap, a pan); else on the plaza.
+    goView(name) {
+        const o = this._overview, d = this._default;
+        if (name === 'overview') { this.setView({ ...o, easeFov: true }); return 'overview'; }
+        const at = { x: this._txT, z: this._tzT }, zoomedOut = this._radiusT > 0.6 * o.radius;
+        const moved = zoomedOut && Math.hypot(at.x - o.target.x, at.z - o.target.z) > 1;
+        this.setView({ ...d, target: moved ? at : d.target, easeFov: true });
+        return 'default';
     }
 
     // The playable zone { x0, x1, z0, z1 }: the look-at point stays inside it, and the overview (key C) frames
@@ -251,6 +257,7 @@ export class Stage {
         // the fog well past the zone: the overview looks at it from ~1.5 km and must stay crisp
         const span = Math.hypot(zone.x1 - zone.x0, zone.z1 - zone.z0);
         this.scene.fog.near = Math.max(this.scene.fog.near, 2.5 * span); this.scene.fog.far = Math.max(this.scene.fog.far, 5 * span);
+        this._addSky();
         // the overview (the game opens on it, owner's request 2026-12-08): the whole campus from high up at an angle,
         // from the south-west (the dormitories on the left, the villas in front, the academic row at the back), as
         // close as keeps every corner of the zone (and 30 u above it) on screen
@@ -296,6 +303,43 @@ export class Stage {
         sun.shadow.normalBias = SHADOW_NORMAL_BIAS;
         PARTICLE_SUN.copy(dir);   // (the smoke is lit from here)
         sun.shadow.needsUpdate = true;
+    }
+
+    // The sky over the campus: haze at the horizon to blue overhead, drifting clouds and two ranges of hills in the
+    // haze (the campus lies at the foot of real ones); before, one flat pale colour behind everything. One mesh round
+    // the camera, drawn first, behind everything. The hills stand on the field's horizon from any height.
+    _addSky() {
+        if (this.sky) return;
+        const m = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false,
+            uniforms: { cloudTex: SKY.cloudTex, windTime: SKY.windTime, haze: { value: this.scene.fog.color } },
+            vertexShader: `varying vec3 vDir;
+void main() { vDir = position; gl_Position = projectionMatrix * vec4( mat3( viewMatrix ) * position, 1.0 ); }`,
+            fragmentShader: `#if __VERSION__ >= 300
+  #define NOISE_LOD( t, u, l ) textureLod( t, u, l )
+#else
+  #define NOISE_LOD( t, u, l ) texture2D( t, u, l )
+#endif
+varying vec3 vDir;
+uniform sampler2D cloudTex; uniform float windTime; uniform vec3 haze;
+// a skyline: whole turns of the noise round the horizon, so it closes; at a set mip (atan jumps behind the camera)
+float ridge( float turn, float f, float row ) {
+  return NOISE_LOD( cloudTex, vec2( turn * f, row ), 1.0 ).r * 0.7 + NOISE_LOD( cloudTex, vec2( turn * f * 3.0, row + 0.37 ), 1.0 ).r * 0.3;
+}
+void main() {
+  vec3 d = normalize( vDir );
+  vec3 c = mix( haze, vec3( 0.42, 0.60, 0.80 ), smoothstep( 0.0, 0.55, d.y ) );
+  vec2 p = d.xz / max( d.y + 0.08, 0.05 ), w = vec2( 1.0, 0.4 ) * windTime / 2048.0;   // (windTime wraps at 2048: whole tiles)
+  float n = 0.6 * texture2D( cloudTex, p * 0.045 + w * 5.0 ).g + 0.4 * texture2D( cloudTex, p * 0.13 + w * 10.0 ).r;
+  c = mix( c, vec3( 0.97, 0.975, 0.98 ), 0.75 * smoothstep( 0.46, 0.68, n ) * smoothstep( 0.03, 0.18, d.y ) );
+  float turn = atan( d.z, d.x ) / 6.2831853, foot = -cameraPosition.y / 4000.0;
+  float far = foot + 0.012 + 0.062 * ridge( turn, 2.0, 0.13 ), near = foot + 0.002 + 0.036 * ridge( turn, 4.0, 0.61 );
+  c = mix( c, mix( haze, vec3( 0.50, 0.60, 0.68 ), 0.5 ), smoothstep( 0.0012, -0.0012, d.y - far ) * smoothstep( foot + 0.004, foot + 0.045, d.y ) );
+  c = mix( c, mix( haze, vec3( 0.33, 0.45, 0.42 ), 0.55 ), smoothstep( 0.0012, -0.0012, d.y - near ) * smoothstep( foot + 0.004, foot + 0.030, d.y ) );
+  gl_FragColor = vec4( c, 1.0 );
+}` });
+        this.sky = new THREE.Mesh(new THREE.SphereGeometry(100, 32, 16), m);
+        this.sky.frustumCulled = false; this.sky.renderOrder = -100;
+        this.scene.add(this.sky);
     }
 
     setOverview(v) { this._overview = { ...v, target: { ...v.target } }; }

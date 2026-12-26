@@ -1,6 +1,9 @@
-# Handoff: SC2 Precision Strike VFX job
+# Handoff: SC2 Precision Strike VFX job (history)
 
-Keep this file current. Anyone resuming (a scheduled 2 AM resume, or a new session) starts here.
+**2026-12-26: this file is history. Do not resume any workflow named here** (`wf_d2d3f928-b7b`, `wf_0e0e9146-a94`,
+`wf_91add8fc-b0c`): the game was rewritten after them (one fighter per click, the old bombing profiles back as
+options, the campus map, the nuke, the lakes), and their agents would write old code over the current one. The
+current state is in `README.md` (what the game is and how it works) and `CHANGES.md` (newest entry first).
 
 ## Goal (owner's words, Vietnamese, paraphrased)
 - Make the strike look like StarCraft II's Han & Horner Precision Strike in `F:/HH_PrecisionStrike.gif`, or a 85–90 % clone.

@@ -75,6 +75,12 @@ const cleanup = () => {
 };
 process.on('exit', () => { cleanup(); rmProfile(); });
 const quit = async (code) => {
+  try {   // the browser closes itself: killing the started process alone can leave it running (capture.mjs shutdown)
+    const v = await (await fetch(`http://127.0.0.1:${devPort}/json/version`)).json(), b = new WebSocket(v.webSocketDebuggerUrl);
+    await new Promise((r, j) => { b.onopen = r; b.onerror = j; });
+    b.send(JSON.stringify({ id: 1, method: 'Browser.close' }));
+    await new Promise(r => { b.onclose = r; setTimeout(r, 4000); });
+  } catch { /* it never started, or is gone already */ }
   cleanup();
   await Promise.race([chromeGone, new Promise(r => setTimeout(r, 3000))]);
   rmProfile();

@@ -48,7 +48,7 @@ UI fonts (Google Fonts).
 | Right-drag / wheel | orbit / zoom |
 | WASD, arrow keys, middle-drag | pan |
 | C | the close-up (pitch 56°, FOV 27°, 340 u) or the campus view (the game opens on it) |
-| H | health bars: all units, damaged units, off |
+| H | health bars: all units, damaged units, off (a building shows its bar once it is damaged) |
 | Q | graphics HIGH / LOW |
 | F | FPS, draw calls, geometry and shader counts |
 
@@ -101,9 +101,11 @@ pure numbers that load in Node; `js/entities/ability.js` runs one cast):
   181, 212, 280).
 
 **After the impact** the fire column (the strike VFX) starts as a squat fireball on the ground and rises to its
-height in ~0.5 s, about 0.7 x its old height (TL.COLUMN.lift). `js/entities/plume.js` then keeps a ground fire
+height in ~0.5 s, about 0.7 x its old height (TL.COLUMN.lift). From +0.85 s the fire goes out from its foot up and dark smoke
+takes its place at the same height and width (TL.DEAD, `plume.js` COLUMN_SMOKE). `js/entities/plume.js` keeps a ground fire
 burning for 5 s and feeds a buoyant smoke column for 12 s: puffs rise, slow, widen and lean downwind, black at
-the fire and grey up top, to ~100+ u.
+the fire and grey up top, to ~100+ u. A bomb on a building bursts on its roof (`buildings.roofUnder`): the column,
+the fire and the smoke start there, and go down with the roof if the building falls.
 
 ## The enemy army
 
@@ -122,9 +124,9 @@ Each bomb deals 175 damage to every unit within 20 u
 of its footprint edge, falling to 0 at 26 u. Units inside a fresh fire ball
 vanish into it and are left as ash; others die as charred wrecks; survivors
 flash, take the damage on their bars and fall back (never into a building or a
-lake). A dead unit is replaced once its ash or wreck has gone and no strike is
-inbound: the reinforcement comes out of a building door near its beat and walks
-there.
+lake). A dead unit is replaced once its ash or wreck has gone: the reinforcement
+comes out of a building door near its beat (never one within 40 u of an inbound
+bomb) and walks there.
 
 Score per kill: trooper 10, sedan 20, SUV 35, plus
 5 per kill when one bomb kills two or more. Floating score text and a faint
@@ -155,7 +157,7 @@ the shore.
 ## The trees
 
 The campus's 2,229 trees and shrubs catch fire around every explosion (`js/entities/treeFire.js`, drawing only).
-Within 30 u of a bomb they burn through, out to 48 u they are scorched, less the farther they stand, each a
+A tree inside the fireball (15 u) is black at once. Within 30 u of a bomb they burn through, out to 48 u they are scorched, less the farther they stand, each a
 moment later as the blast travels out. A burning tree has flames licking out of its crown for 5-11 s and a thin
 dark smoke trail leaning downwind, and it chars as it burns: its colour goes to black and its crown thins. The nuke
 burns every tree within its kill radius (96 m) and scorches them out to 134 m, as its front reaches them. Burnt
@@ -171,7 +173,8 @@ the kill radius, the warhead diving down the beam with a white-hot streak, four 
 flash (the HDR composite blows the frame out to white, then the eyes are dazzled), the six-rayed flash star, the
 shock front racing over the ground under its dome, the fireball rising into the mushroom cloud of rolling fire,
 the base surge of dust with its burning edge, the burn ring, embers, the fireball's light and a scar of glowing
-cracks that fades by 16 s. Sounds: DotD's synthesized boom, shock and rumble.
+cracks that fades by 16 s. As the fireball burns out its cap turns to dark smoke that drifts up and apart over a
+stem fed from the ground (`plume.js` addCloud), in the sky until ~20 s. Sounds: DotD's synthesized boom, shock and rumble.
 
 Damage follows the front ring by ring (it passes the kill radius at ~0.7 s): every unit and building within
 96 m is destroyed (units within 21 m burn to ash), and to 134 m they take a falling share (175 to a unit, 1200
@@ -193,7 +196,8 @@ The campus is placed, not scaled (1 m = 1 u): its point (−19, −42) — the p
 south edge, in front of the USTH tower — sits at the game's origin, where the default view looks. The map is
 the campus only: the camera's look-at point and every aim stay inside the zone x −173..465, z −679..22 (the
 slab's bounding box less a 20 u margin), and a click must land on the slab itself. Past the slab lies a plain
-of the lawn's colour. The walking grid (2 u cells) is built at load from the building footprints (each
+of the lawn's colour (over its last 40 u the slab's lawn blends into it), fading into haze; round it a sky with drifting
+clouds and two ranges of hills (`scene.js` _addSky). The walking grid (2 u cells) is built at load from the building footprints (each
 building's roof seen from above, plus a cell) and the slab texture (black is off the campus, pale blue is
 water, pale grey is paved, beige is a footpath). The army's hotspots are the plaza and the open ground
 nearest the middle of five building groups of `scene.json` (courtyard, central, villas, academic row,
@@ -276,7 +280,8 @@ node tools/harness/perf.mjs [--quality LOW] [--gpu high|default] [--settle 23]  
 
 Every capture also writes `<p>_base.png`, the scene just before the click (no reticle, no fighter), drawn without
 moving the clock. `measure.mjs` uses it as its baseline, takes the light shafts out of the fire mask and, with
-`--gate`, checks the column rows of ABILITY_SPEC 10.10 (exit 1 on a failing or missing row). The column-metrics
+`--gate`, checks the column rows of ABILITY_SPEC 10.10 (exit 1 on a failing or missing row; the smoke rows C6 and C7 are
+out of date since 2026-12-26: the column dies into dark smoke, not the GIF's grey). The column-metrics
 runs:
 
 ```bash

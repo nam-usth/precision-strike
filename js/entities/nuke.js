@@ -471,6 +471,7 @@ export class Nuke {
             if (this.scars.length >= MAX_BLASTS) this._dropScar(this.scars.shift());
             this.scars.push({ t0, ...this._makeScar(L.x, L.z, seed) });
         }
+        g.plumes?.addCloud(L.x, L.z, t0, t => ({ y: S * nk.capH(t), r: S * nk.capR(t), tube: S * nk.capTube(t) }));   // what the fireball cools into
         this._lightT0 = t0;
         // every tree in the kill radius burns through, out to the damage radius scorched, as the front reaches it
         g.treeFires?.ignite(L.x, L.z, t0, { burn: KILL_R, scorch: DAMAGE_R, delay: d => frontT(d) });

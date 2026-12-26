@@ -101,10 +101,12 @@ input:checked + .switch::before { transform: translateX(18px); background: var(-
 .menu .wide:hover { background: rgba(63, 212, 255, 0.12); }
 
 /* ------------------------------------------------------------ side panels */
-/* Folded: the title and the current choice. Hover or keyboard focus opens the whole list. */
+/* Folded: the title and the current choice. Hover or keyboard focus opens the whole list (:focus-visible: a mouse
+   click also leaves the focus on the button, and the panel stayed open over the map). */
 .side { top: 92px; width: 228px; padding: 10px; transition: opacity 0.15s, transform 0.15s; }
 /* the ordnance panel steps aside while the settings menu (which opens over it) is open */
 body.menu-open .side.right { opacity: 0; transform: translateX(16px); pointer-events: none; }
+.side:hover, .side:has(:focus-visible), .side.open { z-index: 11; }   /* an open panel lies over the minimap in a low window */
 .side.left { left: 12px; }
 .side.right { right: 12px; }
 .opt {
@@ -126,12 +128,12 @@ body.menu-open .side.right { opacity: 0; transform: translateX(16px); pointer-ev
     background: conic-gradient(var(--hot) calc(var(--p, 0) * 1turn), transparent 0); opacity: 0.8; display: none; }
 .opt.cooling .cd { display: block; }
 .side .angle, .side .specs { overflow: hidden; max-height: 120px; transition: max-height 0.22s ease, opacity 0.18s ease, margin 0.22s; }
-.side:not(:hover):not(:focus-within):not(.open) .opt:not(.active),
-.side:not(:hover):not(:focus-within):not(.open) .angle,
-.side:not(:hover):not(:focus-within):not(.open) .specs {
+.side:not(:hover):not(:has(:focus-visible)):not(.open) .opt:not(.active),
+.side:not(:hover):not(:has(:focus-visible)):not(.open) .angle,
+.side:not(:hover):not(:has(:focus-visible)):not(.open) .specs {
     max-height: 0; opacity: 0; margin-top: 0; padding-top: 0; padding-bottom: 0; border-width: 0;
 }
-.side:not(:hover):not(:focus-within):not(.open) h3::after { content: "▾"; color: var(--muted); font-size: 11px; }
+.side:not(:hover):not(:has(:focus-visible)):not(.open) h3::after { content: "▾"; color: var(--muted); font-size: 11px; }
 .angle { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 13px; font-weight: 600; }
 .angle label { display: flex; justify-content: space-between; margin-bottom: 4px; }
 .angle b { color: #ffd24a; }
@@ -227,8 +229,10 @@ body.menu-open .side.right { opacity: 0; transform: translateX(16px); pointer-ev
     color: var(--cyan); padding: 0.7rem 2.4rem; cursor: pointer; border-radius: 2px;
     background: linear-gradient(#004466, #002233); border: 1px solid var(--cyan);
 }
-#start-button:hover { color: #fff; background: linear-gradient(#006699, #004466); }
+#start-button:disabled { opacity: 0.55; cursor: progress; }
+#start-button:not(:disabled):hover { color: #fff; background: linear-gradient(#006699, #004466); }
 
+@media (max-width: 1240px) { .fleet { transform: none; } }   /* no room for the shift: it covered the minimap */
 @media (max-width: 1150px) {
     .stats .stat:nth-child(4) { display: none; }
     .paths small { display: none; }

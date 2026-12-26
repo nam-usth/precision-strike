@@ -697,14 +697,15 @@ export function createLayer(ctx) {
     // ------------------------------------------------------------------ drawing helpers
     function begin() { Object.assign(s, DEF); return s; }
     let liftK = 1;   // the column's height multiplier (TL.liftAt) for the sprites that stand on the column
-    function put(batch) { if (liftK !== 1) s.y *= liftK; if (SP.put(batch, s)) { putCount++; perB[batch]++; } }
+    let baseY = 0;   // the height this strike burst at (ev.y: a roof); the pieces on the ground stay there
+    function put(batch) { if (liftK !== 1) s.y *= liftK; if (baseY && s.mode !== MODE.GROUND) s.y += baseY; if (SP.put(batch, s)) { putCount++; perB[batch]++; } }
 
-    function lightFlash(x, z, t0) {
+    function lightFlash(x, z, t0, base) {
         const TL = ctx.TL, L = TL.LIGHT, S = TL.FX_SCALE ?? 1;
         if (typeof window !== 'undefined' && window.__coreTune) applyTune(window.__coreTune);
         const LT = LIGHT_TRACK || L.track;
         const track = [[-START_TOL_MS, 0], ...LT];   // dark until t0 (the light is allocated in tick I_k, one frame before)
-        return ctx.lights.flash({ x, y: (LIGHT_LOCAL.y || L.y) * S, z, color: LIGHT_LOCAL.color ?? L.color, peak: L.peak * LIGHT_LOCAL.k,
+        return ctx.lights.flash({ x, y: base + (LIGHT_LOCAL.y || L.y) * S, z, color: LIGHT_LOCAL.color ?? L.color, peak: L.peak * LIGHT_LOCAL.k,
                                   dist: (LIGHT_LOCAL.dist || L.dist) * S, t0, track, tag: LIGHT_TAG });
     }
 
@@ -1016,7 +1017,7 @@ export function createLayer(ctx) {
 
         impact(ev) {
             const st = build(ev);
-            st.light = lightFlash(ev.x, ev.z, ev.t0);
+            st.light = lightFlash(ev.x, ev.z, ev.t0, ev.y || 0);
             strikes.push(st);
         },
 
@@ -1038,7 +1039,9 @@ export function createLayer(ctx) {
                 const st = strikes[i], msRaw = (t - st.t0) * 1000;
                 if (msRaw > st.end) { strikes.splice(i, 1); continue; }
                 if (msRaw < -START_TOL_MS) continue;   // the impact arrives in tick I_k; its first frame is render time t0
+                baseY = st.ev.y || 0; cam.y -= baseY;
                 drawStrike(st, msRaw);
+                cam.y += baseY; baseY = 0;
             }
             for (let b = 0; b < 4; b++) peakB[b] = Math.max(peakB[b], perB[b]);
         },

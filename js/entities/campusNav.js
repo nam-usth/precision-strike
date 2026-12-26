@@ -53,6 +53,42 @@ export function polygonDistance(h, x, z) {
     return inside ? 0 : d;
 }
 
+// findPath's tables: cost so far, the cell it came from, the stamp of the search that wrote them; and a binary heap
+// (key f, cell k) in two typed arrays.
+let _work = null;
+function work(N) {
+    if (!_work || _work.N !== N) _work = { N, g: new Float64Array(N), from: new Int32Array(N), stamp: new Int32Array(N), gen: 0, n: 0, f: new Float64Array(8192), k: new Int32Array(8192) };
+    if (_work.gen > 2e9) { _work.stamp.fill(0); _work.gen = 0; }
+    return _work;
+}
+function heapPush(W, f, k) {
+    if (W.n === W.f.length) {   // full: twice the room
+        const F = new Float64Array(2 * W.n), K = new Int32Array(2 * W.n);
+        F.set(W.f); K.set(W.k); W.f = F; W.k = K;
+    }
+    const F = W.f, K = W.k;
+    let i = W.n++;
+    while (i > 0) { const p = (i - 1) >> 1; if (F[p] <= f) break; F[i] = F[p]; K[i] = K[p]; i = p; }
+    F[i] = f; K[i] = k;
+}
+function heapPop(W) {
+    const F = W.f, K = W.k, top = K[0], n = --W.n;
+    if (n > 0) {
+        const f = F[n], k = K[n];
+        let i = 0;
+        for (;;) {
+            const l = 2 * i + 1, r = l + 1;
+            let m = i, mf = f;
+            if (l < n && F[l] < mf) { m = l; mf = F[l]; }
+            if (r < n && F[r] < mf) m = r;
+            if (m === i) break;
+            F[i] = F[m]; K[i] = K[m]; i = m;
+        }
+        F[i] = f; K[i] = k;
+    }
+    return top;
+}
+
 // ---- the walking grid -------------------------------------------------------------------------------------------
 export class NavGrid {
     // zone { x0, x1, z0, z1 } (game coordinates), cell size in u. All cells start OPEN.
@@ -153,36 +189,34 @@ export class NavGrid {
     findPath(sx, sz, gx, gz, openCost = 1, maxNodes = 40000) {
         const s = this.index(sx, sz), g = this.index(gx, gz);
         if (s < 0 || g < 0) return null;
-        const roadOnly = openCost > 1;
-        const ok = k => this.data[k] === ROAD || (openCost < Infinity && this.data[k] === OPEN);
-        const cost = k => (this.data[k] === ROAD ? 1 : openCost);
-        if (!ok(g)) return null;
-        const nx = this.nx, N = this.data.length;
-        const gScore = new Float64Array(N).fill(Infinity), from = new Int32Array(N).fill(-1), closed = new Uint8Array(N);
+        const roadOnly = openCost > 1, data = this.data, nx = this.nx, nz = this.nz, open = openCost < Infinity;
+        const ok = v => v === ROAD || (open && v === OPEN);
+        if (!ok(data[g])) return null;
+        // One search's tables, kept for the next (a search made ~3 MB of arrays and a heap of small ones: up to 20 ms
+        // and the garbage after it). A cell's entry counts only if its stamp is this search's.
+        const W = work(data.length), gScore = W.g, from = W.from, stamp = W.stamp;
+        const seen = W.gen += 2, closed = seen + 1;
         const gi = g % nx, gj = Math.floor(g / nx);
-        const h = k => { const di = Math.abs(k % nx - gi), dj = Math.abs(Math.floor(k / nx) - gj); return Math.max(di, dj) + 0.4142 * Math.min(di, dj); };
-        // binary heap of [f, k]
-        const heap = [];
-        const push = (f, k) => { heap.push([f, k]); let i = heap.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
-        const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let m = i; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; } } return top; };
-        gScore[s] = 0; push(h(s), s);
+        const h = (i, j) => { const di = Math.abs(i - gi), dj = Math.abs(j - gj); return Math.max(di, dj) + 0.4142 * Math.min(di, dj); };
+        W.n = 0;
+        gScore[s] = 0; from[s] = -1; stamp[s] = seen; heapPush(W, h(s % nx, Math.floor(s / nx)), s);
         let expanded = 0, found = false;
-        while (heap.length) {
-            const [, k] = pop();
-            if (closed[k]) continue;
-            closed[k] = 1;
+        while (W.n > 0) {
+            const k = heapPop(W);
+            if (stamp[k] === closed) continue;
+            stamp[k] = closed;
             if (k === g) { found = true; break; }
             if (++expanded > maxNodes) break;
-            const i = k % nx, j = Math.floor(k / nx);
+            const i = k % nx, j = Math.floor(k / nx), gk = gScore[k];
             for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
                 if (!di && !dj) continue;
                 const ii = i + di, jj = j + dj;
-                if (ii < 0 || jj < 0 || ii >= nx || jj >= this.nz) continue;
-                const q = jj * nx + ii;
-                if (closed[q] || !ok(q)) continue;
-                if (di && dj && (!ok(j * nx + ii) || !ok(jj * nx + i))) continue;   // no corner cutting
-                const t = gScore[k] + (di && dj ? 1.4142 : 1) * cost(q);
-                if (t < gScore[q]) { gScore[q] = t; from[q] = k; push(t + h(q), q); }
+                if (ii < 0 || jj < 0 || ii >= nx || jj >= nz) continue;
+                const q = jj * nx + ii, v = data[q];
+                if (stamp[q] === closed || !ok(v)) continue;
+                if (di && dj && (!ok(data[j * nx + ii]) || !ok(data[jj * nx + i]))) continue;   // no corner cutting
+                const t = gk + (di && dj ? 1.4142 : 1) * (v === ROAD ? 1 : openCost);
+                if (stamp[q] !== seen || t < gScore[q]) { gScore[q] = t; from[q] = k; stamp[q] = seen; heapPush(W, t + h(ii, jj), q); }
             }
         }
         if (!found) return null;

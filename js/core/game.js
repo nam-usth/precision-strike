@@ -165,11 +165,16 @@ export class Game {
             this.minimap.setGround(this.campus?.nav || null, this.campus?.water || null);
         }
         this._syncSettings();
+        this.hud.setPerf(false);   // (lights the menu's Performance: Off)
 
         this._acc = 0;
         this._last = null;   // the first frame's timestamp starts the clock (no clock read here, I-12)
-        this.stage.canvas.addEventListener('pointerdown', e => this._onPointerDown(e));
+        // 'mousedown', not 'pointerdown': a left click while the right button orbits fires no pointerdown, and on a
+        // touch screen every swipe to look around would drop a bomb (a tap still gives a mousedown)
+        this.stage.canvas.addEventListener('mousedown', e => this._onStrikeClick(e));
         requestAnimationFrame(t => this._frame(t));
+        const start = document.getElementById('start-button');   // (disabled in index.html until the campus is up)
+        if (start) { start.disabled = false; start.textContent = 'Start'; start.focus({ preventScroll: true }); }
     }
 
     // The strike-VFX hub, optional, in its own try/catch.
@@ -202,10 +207,12 @@ export class Game {
         window.addEventListener('keydown', e => {
             if (typing(e) || e.ctrlKey || e.metaKey || e.altKey) return;
             const k = e.key;
+            // a held key pans; it does not flip a setting again and again
+            if (e.repeat) { if (this.stage.panKey(e.code, true)) e.preventDefault(); return; }
             if (k === 'q' || k === 'Q') {
                 this._setQualityUI(this.stage.quality === 'HIGH' ? 'LOW' : 'HIGH');
             } else if (k === 'c' || k === 'C') {
-                this.view = this.stage.resetView();
+                this.view = this.stage.goView(this.view === 'overview' ? 'default' : 'overview');
                 this.hud.setStatus(this.view === 'overview' ? 'View: the whole campus (C: back to the close-up)' : 'View: close-up');
                 this._syncSettings();
             } else if (k === 't' || k === 'T') {   // next bombing method
@@ -229,10 +236,10 @@ export class Game {
         window.addEventListener('blur', () => this.stage.panKey(null, false));
 
         // side panels: bombing method (and θ) on the left, ordnance on the right. They fold on their own (CSS);
-        // a tap on the title opens or folds one (touch screens have no hover).
+        // a tap on the title opens or folds one (touch screens have no hover; with a mouse the click would pin it open).
         for (const b of document.querySelectorAll('[data-technique]')) b.addEventListener('click', () => this.setTechnique(b.dataset.technique));
         for (const b of document.querySelectorAll('[data-payload]')) b.addEventListener('click', () => this.setPayload(b.dataset.payload));
-        for (const h of document.querySelectorAll('.side h3')) h.addEventListener('click', () => h.parentElement.classList.toggle('open'));
+        for (const h of document.querySelectorAll('.side h3')) h.addEventListener('click', e => { if (e.pointerType !== 'mouse') h.parentElement.classList.toggle('open'); });
         const angle = $('release-angle');
         if (angle) angle.addEventListener('input', () => this.setAngle(+angle.value));
         this.setTechnique(this.settings.technique, false);
@@ -245,8 +252,13 @@ export class Game {
         const gear = $('settings-button'), menu = $('settings-menu');
         if (gear && menu) {
             gear.addEventListener('click', e => { e.stopPropagation(); this._openMenu(menu.hidden); });
-            menu.addEventListener('pointerdown', e => e.stopPropagation());
-            window.addEventListener('pointerdown', () => this._openMenu(false));
+            // a press anywhere else closes the menu and does only that (no strike: _onStrikeClick); the gear's own
+            // click toggles it
+            window.addEventListener('pointerdown', e => {
+                const own = !!e.target.closest?.('#settings-button, #settings-menu');
+                this._menuClosed = !own && !menu.hidden;
+                if (!own) this._openMenu(false);
+            }, true);
         }
         for (const seg of document.querySelectorAll('.seg')) for (const b of seg.querySelectorAll('button')) b.addEventListener('click', () => {
             const v = b.dataset.v;
@@ -254,8 +266,7 @@ export class Game {
                 case 'quality': this._setQualityUI(v); break;
                 case 'bars': this._setBarsUI(v); break;
                 case 'view':
-                    this.stage.setView({ ...(v === 'overview' ? this.stage._overview : this.stage._default), easeFov: true });
-                    this.view = v; this._syncSettings(); break;
+                    this.view = this.stage.goView(v); this._syncSettings(); break;
                 case 'perf': this.hud.setPerf(v === 'on'); break;
             }
         });
@@ -417,8 +428,8 @@ export class Game {
     }
 
     // ---------------------------------------------------------------- input
-    _onPointerDown(e) {
-        if (e.button !== 0) return;
+    _onStrikeClick(e) {
+        if (e.button !== 0 || this._menuClosed) return;   // (that press only closed the settings menu)
         const ndc = new THREE.Vector2(
             (e.clientX / window.innerWidth) * 2 - 1,
             -(e.clientY / window.innerHeight) * 2 + 1);
@@ -439,8 +450,11 @@ export class Game {
         const hit = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3());
         if (!hit) return;
         const Z = this.campus ? ZONE : { x0: -GROUND_SIZE / 2, x1: GROUND_SIZE / 2, z0: -GROUND_SIZE / 2, z1: GROUND_SIZE / 2 };
-        if (hit.x < Z.x0 || hit.x > Z.x1 || hit.z < Z.z0 || hit.z > Z.z1 || (this.campus && !this.campus.onGround(hit.x, hit.z))) { this.hud.setStatus('Outside the campus'); return; }
-        if (nuke ? this.launchNuke(hit) : this.castStrike(hit)) this.hud.crosshair(e.clientX, e.clientY);
+        if (hit.x < Z.x0 || hit.x > Z.x1 || hit.z < Z.z0 || hit.z > Z.z1 || (this.campus && !this.campus.onGround(hit.x, hit.z))) { this.hud.setStatus('Outside the campus', true); return; }
+        const cast = nuke ? this.launchNuke(hit) : this.castStrike(hit);
+        if (!cast) return;
+        this.hud.crosshair(e.clientX, e.clientY);
+        if (!nuke) this.hud.setStatus(`${cast.callsign || 'Fighter'} inbound: ${((cast.impactTicks[cast.count - 1]) / 60).toFixed(1)} s`);
     }
 
     // Cast the ability at the ground point (x, z read; the ability clamps the centre so every aim stays on the
@@ -506,9 +520,10 @@ export class Game {
         const n = this._impactCount++;
         // in a lake: a column of water and waves instead of the fireball, the fire column and the scorch mark
         const wet = !!(this.splashes?.ok && this.campus.isWater(x, z)) && !this.stage.terrain.isDry?.(x, z, t0);   // (not a lakebed a nuke boiled dry)
-        const ev = this.fx && !wet ? this.fx.impact({ x, z, t0, squad: bomb.squad || null }) : null;
+        const roof = !wet && this.buildings ? this.buildings.roofUnder(x, z) : null;   // a bomb on a building bursts on its roof
+        const ev = this.fx && !wet ? this.fx.impact({ x, y: roof ? roof.y : 0, z, t0, squad: bomb.squad || null }) : null;
         if (wet) this.splashes.add(x, z, t0);
-        else { this.plumes?.add(x, z, t0); this.treeFires?.ignite(x, z, t0); }
+        else { this.plumes?.add(x, z, t0, roof); this.treeFires?.ignite(x, z, t0); }
         const hit = this.army.impact(x, z, t0, this.stage._theta || 0);
         this._score(bomb, x, z, hit);
         if (this.buildings) this._scoreBuildings(bomb, this.buildings.impact(x, z, t0, this._tick));

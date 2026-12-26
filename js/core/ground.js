@@ -19,6 +19,7 @@ const U = {
     terrainTex: { value: flat }, grassTex: { value: flat }, soilTex: { value: flat },
     groundHD: { value: 1 }, uTime: { value: 0 },
     uDesert: { value: 0 },   // the theme: 1 desert / badlands, 0 grass (both palettes live in the one shader)
+    fieldTint: { value: new THREE.Vector3(1, 1, 1) },   // the field's grass round the campus (_applyTheme)
     uGrassClear: { value: Array.from({ length: CLEARINGS }, () => new THREE.Vector3(0, 0, -1)) },   // x, z, radius
     // the lakes' timetable (Terrain.dryLake): per walking-grid cell r when its water boiled off, g when the water is
     // back, b 1 once it has ever boiled; lakeGrid (x0, z0, 1 / cell), lakeN (nx, nz); uDryT: the game time
@@ -407,9 +408,10 @@ const mat2 ROT1 = mat2( 0.825, 0.565, -0.565, 0.825 ), ROT2 = mat2( -0.320, 0.94
 const mat2 ROT6 = mat2( 0.921, 0.389, -0.389, 0.921 ), ROT7 = mat2( -0.600, 0.800, -0.800, -0.600 ), ROT8 = mat2( 0.309, 0.951, -0.951, 0.309 );
 const mat2 ROT3T = mat2( 0.199, 0.980, -0.980, 0.199 ), ROT6T = mat2( 0.921, -0.389, 0.389, 0.921 ), ROT7T = mat2( -0.600, -0.800, 0.800, -0.600 ), ROT8T = mat2( 0.309, -0.951, 0.951, 0.309 );
 const vec3 GRASS_LUSH = vec3( .184, .290, .102 ), GRASS_DRY = vec3( .290, .310, .133 ), DIRT_DARK = vec3( .290, .224, .141 ), DIRT_LIGHT = vec3( .431, .353, .227 );
+uniform vec3 fieldTint;   // (the field round the campus, _applyTheme: its grass, not its bare earth)
 struct Ground { vec3 alb; vec3 N; float dirt; };
 Ground ground( vec2 xz, float lod, float wpp ) {
-  float detail = 1.0 - smoothstep( 0.011, 0.020, wpp ), soft = 0.5 * ( 1.0 - smoothstep( 0.02, 0.03, wpp ) );
+  float detail = 1.0 - smoothstep( 0.004, 0.008, wpp ), soft = 0.5 * ( 1.0 - smoothstep( 0.02, 0.03, wpp ) );
   vec2 u1 = ROT1 * xz / 150.0 + vec2( 0.89, 0.85 ), u2 = ROT2 * xz / 36.0, u3 = ROT3 * xz / 6.0;
   vec4 a, b, c = vec4( 0.5 ), gf = vec4( 0.5 ), gc = vec4( 0.5 ), sf = vec4( 0.5 );
   float s = 0.5;
@@ -417,16 +419,16 @@ Ground ground( vec2 xz, float lod, float wpp ) {
   if ( lod >= 0.0 ) { a = NOISE_LOD( terrainTex, u1, lod ); b = NOISE_LOD( terrainTex, u2, lod ); }
   else if ( hd ) {
     a = texture2D( terrainTex, u1 ); b = texture2D( terrainTex, u2 ); c = texture2D( terrainTex, u3, soft );
-    s = texture2D( terrainTex, ROT4 * xz / 1.3 ).r;
-    gf = texture2D( grassTex, ROT6 * xz / 2.7 ); gc = texture2D( grassTex, ROT7 * xz / 7.3, soft ); sf = texture2D( soilTex, ROT8 * xz / 3.1 );
+    s = texture2D( terrainTex, ROT4 * xz / 0.6 ).r;
+    gf = texture2D( grassTex, ROT6 * xz / 0.9 ); gc = texture2D( grassTex, ROT7 * xz / 2.6, soft ); sf = texture2D( soilTex, ROT8 * xz / 3.1 );
   } else { a = texture2D( terrainTex, u1, 1.0 ); b = texture2D( terrainTex, u2, 1.0 ); }
   float blade = ( gf.r - 0.5 ) * mix( 0.3, 1.0, detail ) + ( gc.r - 0.5 ) * mix( 1.0, 0.5, detail );
   float tone = ( gf.g - 0.5 ) * mix( 0.3, 1.0, detail ) + ( gc.g - 0.5 ) * mix( 0.9, 0.3, detail );
   vec3 grass = mix( GRASS_LUSH, GRASS_DRY, smoothstep( 0.36, 0.70, 0.6 * b.g + 0.4 * a.g + ( c.g - 0.5 ) * 0.12 + tone * 0.28 ) )
              * ( 0.8 + 0.4 * a.r ) * ( 1.0 + 0.16 * ( c.r - 0.5 ) ) * ( 1.0 + mix( 0.06, 0.24, detail ) * ( s - 0.5 ) ) * ( 1.0 + 0.55 * blade );
   float dn = a.g * 0.65 + b.r * 0.35;
-  float dirt = smoothstep( 0.632, 0.732, dn + ( c.r - 0.5 ) * 0.05 - blade * 0.09 );
-  float seam = 0.64 * dirt * ( 1.0 - dirt ) * smoothstep( 0.15, 0.5, smoothstep( 0.632, 0.732, dn ) );
+  float dirt = smoothstep( 0.675, 0.775, dn + ( c.r - 0.5 ) * 0.05 - blade * 0.09 );
+  float seam = 0.64 * dirt * ( 1.0 - dirt ) * smoothstep( 0.15, 0.5, smoothstep( 0.675, 0.775, dn ) );
   vec3 soil = mix( DIRT_DARK, DIRT_LIGHT, clamp( 0.5 + ( b.g - 0.5 ) * 1.2 + ( c.r - 0.5 ) * 1.0 + ( sf.g - 0.5 ) * 0.55, 0.0, 1.0 ) ) * ( 0.9 + 0.2 * a.r ) * ( 1.0 + 0.4 * ( sf.r - 0.5 ) );
   Ground G;
   G.alb = mix( grass, soil, dirt ) * ( 1.0 - seam );
@@ -454,7 +456,7 @@ const hooks = (fs, colour) => fs
 // r water (blurred: the shore is a ramp), g lawn, b water blurred wide (deep toward the middle of a lake).
 //   - lawn: the field's grass (blades, two tones, worn patches, its fine slope) modulates the baked colour, so
 //     the campus keeps its own greens at a distance and shows grass close up;
-//   - water: the body dark teal (shallow: the baked colour, darker), its own rippled normal from two drifting
+//   - water: the body dark teal (shallow: greener), its own rippled normal from two drifting
 //     reads of the noise, the sky (and its clouds) mirrored with a fresnel, a glint of the sun that blooms, a
 //     lapping foam line at the shore. The mirror goes in as emission, so it is neither shadowed nor clamped.
 const CAMPUS_FS = /* glsl */`
@@ -469,7 +471,15 @@ const CAMPUS_FS = /* glsl */`
   wat *= 1.0 - ls.x;
   Ground G = ground( vGroundW.xz / 16.0, -1.0, wpp );
   vec3 baked = diffuseColor.rgb;
-  diffuseColor.rgb = mix( baked, baked * mix( vec3( 1.0 ), G.alb / vec3( 0.235, 0.30, 0.118 ), 0.8 ), lawn );
+  // the texture's black border, a hair of it along the outline: grass too (the paving that reaches it stays)
+  lawn = max( lawn, ( 1.0 - wat ) * ( 1.0 - smoothstep( 0.03, 0.09, mk.a ) ) * ( 1.0 - smoothstep( 0.42, 0.55, dot( baked, vec3( 0.3, 0.6, 0.1 ) ) ) ) );
+  // the grass lightens and darkens the baked green, without its hue (per channel, bare earth turned the lawn mauve
+  // and the paving's edge pink); its worn patches colour only what the texture has green
+  diffuseColor.rgb = mix( baked, baked * mix( 1.0, dot( G.alb, vec3( 0.3, 0.6, 0.1 ) ) / 0.262, 0.8 ), lawn );
+  diffuseColor.rgb = mix( diffuseColor.rgb, baked * G.alb / vec3( 0.235, 0.30, 0.118 ), lawn * G.dirt * step( baked.r * 1.1, baked.g ) * 0.8 );
+  // toward the slab's edge (mask alpha: 1 from 40 u in) the lawn becomes the field it lies on, along a ragged line
+  float slabIn = smoothstep( 0.0, 1.0, mk.a + ( texture2D( terrainTex, vGroundW.xz / 60.0 ).r - 0.5 ) * 0.5 );
+  diffuseColor.rgb = mix( diffuseColor.rgb, mix( G.alb * mix( fieldTint, vec3( 0.9 ), G.dirt ), diffuseColor.rgb, slabIn ), lawn );
   // the water's surface: two drifting ripple fields (the noise's slope channels)
   vec2 wq = vGroundW.xz;
   vec2 rg = ( texture2D( terrainTex, ROT1 * wq / 26.0 + vec2( 0.011, 0.004 ) * uTime ).ba * 2.0 - 1.0 ) * 0.09
@@ -484,8 +494,10 @@ const CAMPUS_FS = /* glsl */`
   vec3 wSky = mix( skyHor, skyZen, sqrt( wR.y ) );
   float wCloud = smoothstep( 0.5, 0.78, texture2D( terrainTex, wR.xz / max( wR.y, 0.12 ) * 0.06 + shadeDrift / 480.0 ).g );
   wSky = mix( wSky, vec3( 0.95, 0.96, 0.97 ), 0.55 * wCloud );
+  // low in the mirror stand the trees and walls of the far shore (a lake seen from high up was pale milk)
+  wSky = mix( vec3( 0.17, 0.24, 0.19 ), wSky, smoothstep( 0.02, 0.30, wR.y ) );
   float deep = smoothstep( 0.55, 0.95, mk.b );
-  vec3 body = mix( baked * vec3( 0.62, 0.70, 0.70 ), vec3( 0.035, 0.10, 0.11 ), deep );
+  vec3 body = mix( vec3( 0.10, 0.15, 0.115 ), vec3( 0.035, 0.10, 0.11 ), deep );
   float shore = 1.0 - smoothstep( 0.0, 0.09, abs( mk.r - 0.47 ) );
   float lap = 0.5 + 0.5 * sin( uTime * 1.3 - mk.r * 40.0 + texture2D( terrainTex, wq / 40.0 ).r * 6.0 );
   body = mix( body, vec3( 0.72, 0.76, 0.74 ), shore * lap * 0.35 * smoothstep( 0.4, 0.7, texture2D( terrainTex, wq / 3.0 ).r ) );
@@ -510,6 +522,8 @@ ${GROUND_FS}
 ${LAKE_FS}`)
             .replace('#include <map_fragment>', `#include <map_fragment>
 ${CAMPUS_FS}`)
+            .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
+  material.specularColor *= 1.0 - lawn;   // (grass has no sheen: it paled the slab against the field)`)
             .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
   roughnessFactor = mix( roughnessFactor, 1.0, wat );   // (the sky in the water is its own, below)`)
             .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
@@ -520,7 +534,7 @@ ${CAMPUS_FS}`)
   {
     vec3 wL = inverseTransformDirection( directionalLights[ 0 ].direction, viewMatrix );
     float glint = pow( max( dot( wR, wL ), 0.0 ), 700.0 ) * 9.0 * ( 1.0 - 0.8 * max( ls.y, ls.z ) );   // (silty, churning water: dull)
-    totalEmissiveRadiance += wat * ( ( 0.06 + 1.3 * wFres ) * wSky + glint * directionalLights[ 0 ].color * 0.45 );
+    totalEmissiveRadiance += wat * ( ( 0.05 + 1.0 * wFres ) * wSky + glint * directionalLights[ 0 ].color * 0.45 );
   }
   #endif`);
     };
@@ -537,11 +551,17 @@ function groundMaterial() {
   vGroundW = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;`);
         // the close-up detail by the pixel's footprint: crisp grass close up, calm where a
         // pixel spans more of the fine layer (no hatching)
-        sh.fragmentShader = 'varying vec3 vGroundW;\n' + hooks(sh.fragmentShader, `
+        // the open field melts into the haze of the sky with its distance from the campus (measured from the map,
+        // not the camera: next to the slab it keeps the slab's clarity in every view); the horizon was a hard line
+        sh.fragmentShader = 'varying vec3 vGroundW;\n' + hooks(sh.fragmentShader.replace('#include <fog_fragment>', `#include <fog_fragment>
+  #ifdef USE_FOG
+  gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, 0.95 * smoothstep( 450.0, 2300.0, length( vGroundW.xz - vec2( 146.0, -328.0 ) ) ) );
+  #endif`), `
   float wpp = max( length( dFdx( vGroundW.xz ) ), length( dFdy( vGroundW.xz ) ) ) / ${WORLD.toFixed(1)};
   Ground G;
   if ( uDesert > 0.5 ) G = desertGround( vGroundW.xz, wpp * ${WORLD.toFixed(1)} );
-  else G = ground( vGroundW.xz / ${WORLD.toFixed(1)}, -1.0, wpp );`);
+  else G = ground( vGroundW.xz / ${WORLD.toFixed(1)}, -1.0, wpp );
+  G.alb *= mix( fieldTint, vec3( min( 1.0, 0.7 + 0.3 * fieldTint.r ) ), G.dirt );`);
     };
     m.customProgramCacheKey = () => 'ground';
     return m;
@@ -935,6 +955,10 @@ export class Terrain {
     _applyTheme() {
         const desert = this.theme === 'desert', campus = this.theme === 'campus';
         U.uDesert.value = desert ? 1 : 0;
+        // round the campus the field takes the tone of the slab's own lawn (it was a neon green next to it), and
+        // the edge line goes: it ran out over the field, where no strike can be called, and read as a stray line
+        if (campus) U.fieldTint.value.set(0.80, 0.84, 1.05); else U.fieldTint.value.set(1, 1, 1);
+        this.border.visible = !campus;
         // the campus brings its own ground, trees and buildings: the procedural field, grass and rocks go
         // the campus brings its own ground, but the field runs on past its slab, in place of a plain colour: just
         // under it, drawn after it and pushed back in depth (polygon offset), so the depth test drops every pixel

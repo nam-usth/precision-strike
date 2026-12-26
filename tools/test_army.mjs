@@ -14,7 +14,7 @@
 //                 vehicles spend most of their time on roads, speeds stay within the type's
 //   4 bombs       a bomb on a squad kills it; an SUV at 15 u survives and backs away; a retreat against a
 //                 building stops at its edge; the near zone of a live aim stops a retreat
-//   5 refill      the dead come back (no wave while a reticle is live), each at a gate near its beat, a squad at
+//   5 refill      the dead come back (never out of a gate near a live reticle), each at a gate near its beat, a squad at
 //                 one gate, and walk back to their beat
 //   6 pockets     a goal in a pocket is refused without a search (connected), and findPath keeps off water
 //   7 determinism two full runs (deploy + patrol + bombs + refills) are deep-equal
@@ -165,9 +165,19 @@ const fresh = () => { const nav = makeNav(); return { nav, units: R.deploy(nav, 
     for (let i = 0; i < 300; i++) tickArmy(st);
     const q1 = units.find(u => u.squad === 'Q1');
     const dead = R.applyImpact(units, q1.x, q1.z, 0, st.tick + 1).kills;   // on squad Q1 at the plaza
-    // a reticle stays live for 20 s: no wave meanwhile
-    for (let i = 0; i < 20 * 60; i++) tickArmy(st, [{ x: 150, z: 150, yaw: 0 }]);
-    check('5 held while a reticle is live', st.waves.length === 0 && dead.length >= 3, `${dead.length} dead, ${st.waves.length} waves`);
+    // a reticle live on every gate for 20 s: no wave meanwhile
+    for (let i = 0; i < 20 * 60; i++) tickArmy(st, GATES.map(g => ({ x: g.x, z: g.z, yaw: 0 })));
+    check('5 held while every gate is under a reticle', st.waves.length === 0 && dead.length >= 3, `${dead.length} dead, ${st.waves.length} waves`);
+    {   // under steady fire elsewhere they still come back, by the gates away from it
+        const s2 = fresh(), aim = { x: GATES[0].x, z: GATES[0].z, yaw: 0 };
+        for (let i = 0; i < 300; i++) tickArmy(s2);
+        const k2 = R.applyImpact(s2.units, aim.x, aim.z, 0, s2.tick + 1).kills, q2 = s2.units.find(u => u.squad === 'Q1' && u.alive);
+        if (q2) k2.push(...R.applyImpact(s2.units, q2.x, q2.z, 0, s2.tick + 1).kills);
+        for (let i = 0; i < 20 * 60; i++) tickArmy(s2, [aim]);
+        const e2 = s2.waves.flat();
+        check('5 waves come under steady fire, clear of it', k2.length >= 3 && e2.length === k2.length && e2.every(e => Math.hypot(e.x - aim.x, e.z - aim.z) >= 40),
+            `${k2.length} dead, ${e2.length} back`);
+    }
     for (let i = 0; i < 10 * 60; i++) tickArmy(st);
     const back = dead;
     const entries = st.waves.flat();

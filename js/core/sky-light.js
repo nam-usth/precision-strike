@@ -93,6 +93,7 @@ vec3 fireIrradiance( vec3 P, vec3 N ) {
 		float r = length( d ), f = clamp( 1.0 - r / fireL[ i ].w, 0.0, 1.0 );
 		E += fireI[ i ] * f * sqrt( f ) * max( dot( N, d / max( r, 1e-3 ) ), 0.0 );
 	}
+	E *= 1.0 / ( 1.0 + 0.55 * E );   // (levels off: pale ground next to many fires went flat yellow-white)
 	return E * vec3( 1.0, 0.43, 0.11 );
 }
 `;
@@ -104,7 +105,9 @@ vLightFront += PI * fireIrradiance( geometry.position, geometry.normal );
 `;
 THREE.ShaderChunk.lights_fragment_end += `
 #if defined( STANDARD ) || defined( PHONG )
-	reflectedLight.directDiffuse += material.diffuseColor * fireIrradiance( geometry.position, geometry.normal );
+	// a fire adds little to what the sun already lights brightly, and all of it in the shade
+	reflectedLight.directDiffuse += material.diffuseColor * fireIrradiance( geometry.position, geometry.normal )
+		* ( 1.0 - 0.8 * clamp( dot( reflectedLight.directDiffuse + reflectedLight.indirectDiffuse, vec3( 0.3, 0.59, 0.11 ) ), 0.0, 1.0 ) );
 #endif
 `;
 

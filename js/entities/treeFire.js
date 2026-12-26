@@ -16,13 +16,14 @@
 import { GPUParticleSystem } from '../core/vfx.js';
 import { hash } from '../vfx/common.js';
 
-export const BOMB_FIRE = Object.freeze({ burn: 30, scorch: 48, delay: d => 0.05 + d / 70 });
+export const BOMB_FIRE = Object.freeze({ burn: 30, scorch: 48, flash: 15, delay: d => 0.05 + d / 70 });
 const CELL = 24;                     // u: lookup grid
 const CHAR = [0.07, 0.06, 0.05];     // instance colour of a burnt tree (it multiplies the leaves and the trunk)
 const THIN = 0.3, SINK = 0.07;       // a burnt crown: this much narrower, this much lower
 const BURN_S = [5, 11];              // s a tree burns (hash)
 const RISE_S = 0.7;                  // s for its flames to take hold
 const CHAR_S = 0.55;                 // the tree is fully charred at this share of its burn
+const FLASH_S = 0.12;                // s in which a tree inside the fireball (spec.flash u) chars: no green palm in white fire
 const JITTER_S = 0.6;                // s of random lag in catching fire
 const REGROW_S = 90, REGROW_FADE_S = 6;   // s from catching fire to greening again, and how long that takes
 const FLAME_RATE = 22;               // flames/s from one tree at full fire
@@ -60,7 +61,7 @@ export class TreeFires {
                 const t = {
                     mesh, i, lp, lq, ls, rgb: [c.r, c.g, c.b], seed: this.trees.length,
                     x: p.x, y: p.y, z: p.z, h: Math.max(1, H * s.y), w: Math.max(0.8, W * s.x),
-                    ign: Infinity, burnS: 0, depth: 0, regrowAt: Infinity, accF: 0, accS: 0, shown: 0,
+                    ign: Infinity, burnS: 0, depth: 0, regrowAt: Infinity, charS: 1, accF: 0, accS: 0, shown: 0,
                 };
                 this.trees.push(t);
                 const k = this._key(Math.floor(t.x / CELL), Math.floor(t.z / CELL));
@@ -72,7 +73,8 @@ export class TreeFires {
 
     _key(i, j) { return i * 73856093 ^ j * 19349663; }
 
-    // Sets the trees around an explosion at (x, z), time t0 (s), alight. spec { burn, scorch, delay(d) }.
+    // Sets the trees around an explosion at (x, z), time t0 (s), alight. spec { burn, scorch, delay(d), flash }
+    // (flash: u within which a tree is in the fireball itself and chars at once).
     // Returns how many trees it reached.
     ignite(x, z, t0, spec = BOMB_FIRE) {
         const R = spec.scorch, i0 = Math.floor((x - R) / CELL), i1 = Math.floor((x + R) / CELL);
@@ -84,13 +86,15 @@ export class TreeFires {
                 const d = Math.hypot(t.x - x, t.z - z);
                 if (d > R) continue;
                 const depth = d <= spec.burn ? 1 : 0.85 - 0.6 * (d - spec.burn) / Math.max(1, R - spec.burn);
-                const at = t0 + spec.delay(d) + JITTER_S * hash(t.seed, salt);
+                const flash = d <= (spec.flash || 0);
+                const at = t0 + (flash ? d / 200 : spec.delay(d) + JITTER_S * hash(t.seed, salt));
                 const burning = t.ign <= at && at < t.ign + t.burnS;
-                if (burning && depth <= t.depth) { t.regrowAt = Math.max(t.regrowAt, at + REGROW_S); n++; continue; }
+                if (burning && !flash && depth <= t.depth) { t.regrowAt = Math.max(t.regrowAt, at + REGROW_S); n++; continue; }
                 // a fresh fire (or a hotter one): it keeps any char it already has
                 t.depth = Math.max(depth, t.shown);
                 t.ign = at;
                 t.burnS = (BURN_S[0] + (BURN_S[1] - BURN_S[0]) * hash(t.seed, salt + 1)) * (0.5 + 0.5 * t.depth);
+                t.charS = flash ? FLASH_S : CHAR_S * t.burnS;
                 t.regrowAt = at + REGROW_S;
                 t.accF = t.accS = 0;
                 this.active.add(t);
@@ -115,12 +119,12 @@ export class TreeFires {
             const a = now - t.ign;
             if (a < 0) continue;
             // how charred it is now: grows while it burns, fades back while it regrows
-            let ch = t.depth * smooth(Math.min(1, a / (CHAR_S * t.burnS)));
+            let ch = t.depth * smooth(Math.min(1, a / t.charS));
             const g = now - t.regrowAt;
             if (g > 0) ch *= Math.max(0, 1 - g / REGROW_FADE_S);
             if (Math.abs(ch - t.shown) > 0.004 || (ch === 0 && t.shown !== 0)) { this._paint(t, ch); dirty.add(t.mesh); }
             if (g >= REGROW_FADE_S) { this._paint(t, 0); dirty.add(t.mesh); t.ign = Infinity; t.depth = 0; this.active.delete(t); continue; }
-            if (a >= t.burnS || dt === 0) continue;
+            if (a >= t.burnS || dt === 0 || !t.mesh.visible) continue;   // (a roof tree goes with its building)
             // flames out of the crown, a smoke trail from its top
             const f = Math.min(1, a / RISE_S) * Math.pow(1 - a / t.burnS, 0.7) * t.depth;
             t.accF += FLAME_RATE * f * share * dt;

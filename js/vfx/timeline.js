@@ -183,9 +183,13 @@ export const DEAD = {                              // the dead column turns to s
     // height + lift u and moves out by spread x its radius + push u (upper puffs more); dead ones grow by grow, their top clears topLead
     // ms ahead of the base, and once settled they take the atlas shading (tex: smoke, not a flat tube). keep 0.62, not lower: the
     // settled mass must still reach the C6 / C7 smoke box (60-110 GIF px above the impact) at +1760 / +2000.
-    below: 0.12, cover: 0.9, rgb: [0.35, 0.33, 0.31],
-    clear: [[1520, 1], [1760, 1], [2000, 0.85], [2240, 0.45], [2560, 0.25], [2880, 0]],
-    collapse: { die: [900, 1050], ms: 700, keep: 0.62, lift: 4, spread: 0.6, push: [4, 12], grow: 0.45, topLead: 100, tex: 0.6 },
+    // 2026-12-26 (hand-over to the rising plume, plume.js): the light grey mass swelled to twice the column's width in 200 ms, sank,
+    // hung as a flat see-through blob to +2300 and then a different, narrow black plume stood there. Now the dead sprites are the
+    // plume's own near-black, keep their place and width, rise a little, and are gone by +1900, while plume.js feeds dark puffs up the
+    // column where the fire has just died (COLUMN_SMOKE there): one smoke, fire to plume. (The GIF smoke metrics C6 / C7 no longer apply.)
+    below: 0.12, cover: 0.8, rgb: [0.12, 0.11, 0.1],
+    clear: [[1100, 1], [1300, 0.8], [1500, 0.5], [1700, 0.22], [1900, 0]],
+    collapse: { die: [900, 1050], ms: 700, keep: 1.04, lift: 3, spread: 0.12, push: [1, 3], grow: 0.12, topLead: 0, tex: 0.6 },
 };
 
 // ---- light and the ground under the fire (CORE)

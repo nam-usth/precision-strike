@@ -160,6 +160,14 @@ const shutdown = async () => {
   if (cleaned) return; cleaned = true;
   gpuSampler?.stop();
   const gone = chrome.exitCode !== null ? Promise.resolve() : new Promise(r => chrome.once('exit', r));
+  // Ask the browser itself to close: the process started here may be only its launcher, and killing that left the
+  // real browser (about 300 MB) running after every capture (2026-12-26).
+  try {
+    const v = await (await fetch(`http://127.0.0.1:${devPort}/json/version`)).json(), b = new WebSocket(v.webSocketDebuggerUrl);
+    await new Promise((r, j) => { b.onopen = r; b.onerror = j; });
+    b.send(JSON.stringify({ id: 1, method: 'Browser.close' }));
+    await new Promise(r => { b.onclose = r; setTimeout(r, 4000); });
+  } catch { /* it never started, or is gone already */ }
   try { chrome.kill(); } catch {}
   await Promise.race([gone, new Promise(r => setTimeout(r, 5000))]);
   await new Promise(r => setTimeout(r, 300));   // its GPU/renderer children exit right after it

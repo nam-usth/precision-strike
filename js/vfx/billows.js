@@ -77,6 +77,7 @@ const tri = u => 1 - Math.abs(1 - 2 * (u - Math.floor(u)));   // 0 -> 1 -> 0 ove
 // The column's vertical stretch (TL.COLUMN.tall, landing fix 1): design height y (u) -> drawn height, C1-smooth around y0
 // (the slope goes 1 -> k over y0 +- w). Identity without the field (the frozen timeline stub).
 let liftK = 1;   // this strike's TL.liftAt(ms) while putStrike runs
+let baseY = 0;   // the height this strike burst at (ev.y: a roof): putStrike works above it, the camera lowered as much
 function tallY(y, T) {
     if (!T || !(T.k > 1)) return y;
     const w = T.w || 0.001, a = T.y0 - w;
@@ -773,6 +774,7 @@ export function createLayer(ctx) {
                 sp.w *= kk; sp.h = (sp.h || sp.w / kk) * kk;   // round 5: keeps a stretched sprite's aspect (was h = w)
             }
         }
+        sp.y += baseY;
         sp.sortBias += pull;
         sp.pull = 0;
         return sprites.put(batch, sp);
@@ -804,7 +806,9 @@ export function createLayer(ctx) {
                 // ABILITY_SPEC 1.3 item 5 / 10.3 B2: the column starts at render time t0. The impact event arrives in tick I_k, so
                 // the frame drawn after that tick (render time t0 - 1/60) still shows the falling bomb on its ring: no fire yet.
                 if (msRaw < -START_TOL_MS) continue;
+                baseY = rec.ev.y || 0; cam.y -= baseY;
                 n += putStrike(rec, Math.max(0, msRaw));
+                cam.y += baseY; baseY = 0;
             }
             lastPut = n; lastStrikes = live.length;
         },

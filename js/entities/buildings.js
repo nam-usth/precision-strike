@@ -35,7 +35,7 @@ const SCORCH_W = 9;                // u: the scorch mark past the footprint
 // wall, AO_W (+ AO_W_TOP × height, at most AO_W_MAX) wide; gone as the walls come down, back as they rise again
 const AO_W = 3, AO_W_TOP = 0.22, AO_W_MAX = 9, AO_DARK = 0.5;
 const CHAR = [0.30, 0.27, 0.25];   // colour multiplier of a building burnt to its last hit point
-const HIT_FLASH_S = 0.25, HIT_FLASH = [1.6, 1.15, 0.8];
+const HIT_FLASH_S = 0.25, HIT_FLASH = [1.2, 1.08, 0.95];   // (more, and a hit block turned flat orange like a selection)
 const FIRE_BELOW = 0.75;           // a building burns below this fraction of its HP
 const RUBBLE_SMOKE_S = 40, RUBBLE_FIRE_S = 12;
 const MOUND_MAX = 4.5;             // u: the rubble mound's height (and a quarter of the building's at most)
@@ -292,7 +292,14 @@ void main() { float m = 0.55 * n(vP * 0.12) + 0.3 * n(vP * 0.5) + 0.15 * n(vP * 
 }
 
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _p = new THREE.Vector3(), _e = new THREE.Euler();
-const _size = new THREE.Vector2();
+const _size = new THREE.Vector2(), _ray = new THREE.Raycaster(), _from = new THREE.Vector3(), DOWN = new THREE.Vector3(0, -1, 0);
+
+// The height of a building's roof over the point (x, z): 0 where there is none.
+function roofY(mesh, x, z) {
+    _ray.set(_from.set(x, 400, z), DOWN);
+    const hit = _ray.intersectObject(mesh, false)[0];
+    return hit ? Math.max(0, hit.point.y) : 0;
+}
 
 export class Buildings {
     constructor(game, records) {
@@ -303,6 +310,7 @@ export class Buildings {
         // fire and smoke of their own (the hub hides the old effects' systems)
         this.flames = new GPUParticleSystem(scene, 4000, { additive: true, core: 0.6, opacity: 0.85, flame: true }, game.vfx.scale);
         this.smoke = new GPUParticleSystem(scene, 4000, { additive: false, core: 0, opacity: 0.72, soft: 0 }, game.vfx.scale);
+        this.burst = new GPUParticleSystem(scene, 1200, { additive: true, core: 0.4, opacity: 0.9, soft: 0.1 }, game.vfx.scale);   // round fire: the blast that brings one down
 
         // rubble: a mound per building, falling slabs and beams, a scorch mark; all made now and hidden
         const moundMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.97, metalness: 0, flatShading: true });
@@ -396,9 +404,15 @@ export class Buildings {
             const v = { rec, mesh, mat, ruin, scorch, base: mat.color.clone(), mound, chunk0: next - n, slabs, thrown0: next, thrown,
                         hitT0: -Infinity, fellT0: Infinity, riseT0: -Infinity, bar: null, fireSpots: [] };
             next += m;
-            // fire spots on the roof: up to 6, spread over the footprint
+            // fire spots on the roof: up to 6, spread over the footprint, each at the height of the roof there (a low
+            // wing's, not the tower's); a point over a courtyard or a gap is passed over
             const spots = clamp(Math.round(b.area / 250), 1, 6);
-            for (let k = 0; k < spots; k++) v.fireSpots.push(pointIn(b.hull, Math.imul(i + 1, 7919) + 0xf17 + k));
+            mesh.updateMatrixWorld(true);
+            for (let s = 0; v.fireSpots.length < spots && s < spots + 12; s++) {
+                const [x, z] = pointIn(b.hull, Math.imul(i + 1, 7919) + 0xf17 + s), y = roofY(mesh, x, z);
+                if (y >= 3) v.fireSpots.push([x, z, y]);
+            }
+            if (!v.fireSpots.length) v.fireSpots.push([b.cx, b.cz, b.top]);
             return v;
         });
         this.chunks.instanceMatrix.needsUpdate = true;
@@ -418,6 +432,17 @@ export class Buildings {
 
     standing() { return standing(this.list); }
 
+    // The standing building under the game point (x, z) and the height of its roof there: { b, y }, or null.
+    roofUnder(x, z) {
+        let best = null;
+        for (const b of this.list) {
+            if (!b.alive || !insideHull(b.hull, x, z)) continue;
+            const y = roofY(this._vis[b.index].mesh, x, z);
+            if (y >= 3 && (!best || y > best.y)) best = { b, y };
+        }
+        return best;
+    }
+
     // One bomb (game._detonate). t0: the impact's time (s), tick: the game tick it lands in.
     // damageOf: buildingRules.applyBlast's (the nuke's damage), or null (a bomb's).
     // blast: { x, z }, ground zero of a nuke (its shock front blows the debris away), or null.
@@ -436,6 +461,10 @@ export class Buildings {
             v.bar = null;
             v.dust = false;
             v.blown = blast ? this._blow(v, b, blast.x, blast.z) : false;
+            // when the last slab lies still (draw writes the debris until then, and leaves it alone after)
+            v.still = false;
+            v.stillS = Math.max(0, ...v.slabs.map(S => S.d + Math.sqrt(2 * Math.max(0, S.y0 - S.y) / GRAVITY)),
+                ...v.thrown.map(S => S.d + (v.blown ? S.b.t1 + S.b.t2 + SLIDE_S : S.tl)));
         }
         return res;
     }
@@ -480,8 +509,8 @@ export class Buildings {
                 const lost = 1 - b.hp / b.maxHp;
                 if (lost <= 1 - FIRE_BELOW || now < v.riseT0 + RISE_S) continue;
                 const k = (lost - (1 - FIRE_BELOW)) / FIRE_BELOW;   // 0..1 as it burns down
-                for (const [x, z] of v.fireSpots) if (R() < 0.35 + 0.5 * k) this._flame(now, x, b.top, z, 0.6 + 0.6 * k);
-                if (tick % 4 === 0) for (const [x, z] of v.fireSpots) this._smoke(now, x, b.top + 3, z, 0.8 + k, 0.08);
+                for (const [x, z, y] of v.fireSpots) if (R() < 0.35 + 0.5 * k) this._flame(now, x, y, z, 0.6 + 0.6 * k);
+                if (tick % 4 === 0) for (const [x, z, y] of v.fireSpots) this._smoke(now, x, y + 3, z, 0.8 + k, 0.08);
                 continue;
             }
             const since = now - v.fellT0;
@@ -541,9 +570,13 @@ export class Buildings {
                 const sp = 9 + R() * 12;
                 vx = dx * sp + (R() - 0.5) * 4; vy = 3 + R() * 8; vz = dz * sp + (R() - 0.5) * 4;
             }
-            const sz = (7 + R() * 7) * (0.7 + 0.6 * size);
-            this.flames.emit(now, x, y, z, vx, vy, vz, 0.55 + R() * 0.5, sz * 0.6, sz * 1.5,
-                1.6, 1.25, 0.7, 1.0, 0.32, 0.05, -2, R() * 0.12, 0.9);
+            // rolling balls of fire, two to a point (flame tongues stood on the walls like candles)
+            const sz = (9 + R() * 7) * (0.7 + 0.6 * size), lag = R() * 0.12;
+            for (const q of [0, 1]) {
+                const f = 1.4 - 0.45 * q;
+                this.burst.emit(now, x + (R() - 0.5) * 3, y + (R() - 0.5) * 3, z + (R() - 0.5) * 3, vx * f, vy * f, vz * f, 0.5 + R() * 0.45,
+                    sz * (0.5 + 0.15 * q), sz * (1.3 + 0.3 * q), 1.0, 0.5, 0.14, 0.6, 0.12, 0.02, -2, lag, 0.6);
+            }
         }
         for (let i = 0; i < Math.round(n / 3); i++) {   // dark smoke chasing the fire out
             const p = ring[Math.floor(R() * ring.length)], dx = p[0] - b.cx, dz = p[1] - b.cz, L = Math.hypot(dx, dz) || 1;
@@ -583,15 +616,15 @@ export class Buildings {
         if (game.vfx) for (const b of this.list) {
             const v = this._vis[b.index];
             if (!v.fireSpots?.length) continue;
-            let k = 0, y = 4;
+            let k = 0, roof = false;
             if (b.alive) {
                 const lost = 1 - b.hp / b.maxHp;
-                if (lost > 1 - FIRE_BELOW && now >= v.riseT0 + RISE_S) { k = 0.6 + 0.6 * (lost - (1 - FIRE_BELOW)) / FIRE_BELOW; y = b.top + 3; }
+                if (lost > 1 - FIRE_BELOW && now >= v.riseT0 + RISE_S) { k = 0.6 + 0.6 * (lost - (1 - FIRE_BELOW)) / FIRE_BELOW; roof = true; }
             } else {
                 const since = now - v.fellT0;
                 if (since >= COLLAPSE_S && since < COLLAPSE_S + RUBBLE_FIRE_S) k = 0.3 + 0.5 * (1 - (since - COLLAPSE_S) / RUBBLE_FIRE_S);
             }
-            if (k > 0) for (const [x, z] of v.fireSpots) game.vfx.fireLight(x, y, z, 26 + 12 * k, 0.6 * k);
+            if (k > 0) for (const [x, z, y] of v.fireSpots) game.vfx.fireLight(x, roof ? y + 3 : 4, z, 26 + 12 * k, 0.6 * k);
         }
         const mode = BAR_MODES.includes(game.settings?.healthBars) ? game.settings.healthBars : 'always';
         const hidden = _m.makeScale(0, 0, 0).clone();
@@ -637,7 +670,8 @@ export class Buildings {
             if (rub > 0) v.mound.scale.y = Math.max(0.01, easeOut(rub));
             v.scorch.visible = showRubble;
             v.scorch.material.uniforms.uOpacity.value = fell >= 0 ? clamp(fell / 0.6, 0, 1) : clearing;
-            if (showRubble || v.rubbleShown) {
+            if ((showRubble || v.rubbleShown) && !(fell >= 0 && v.still)) {
+                v.still = fell > v.stillS;
                 for (let k = 0; k < v.slabs.length; k++) {
                     const S = v.slabs[k];
                     let y = S.y, k2 = 1, sp = 0;
@@ -677,7 +711,8 @@ export class Buildings {
             }
 
             // ---- the health bar
-            const want = b.alive && fell < 0 && mode !== 'off' && (mode === 'always' || b.hp < b.maxHp) && !(rise >= 0 && rise < RISE_S);
+            // (only once damaged, also in the mode 'always': 45 full bars hid the campus and the enemies' own bars)
+            const want = b.alive && fell < 0 && mode !== 'off' && b.hp < b.maxHp && !(rise >= 0 && rise < RISE_S);
             if (!want) { this.bars.hide(b.index); continue; }
             let fill = b.hp / b.maxHp, trail = fill;
             if (v.bar) {
@@ -692,6 +727,7 @@ export class Buildings {
         if (r) this.bars.material.uniforms.uViewH.value = r.getDrawingBufferSize(_size).y;
         this.bars.commit();
         this.flames.flush(now);
+        this.burst.flush(now);
         this.smoke.flush(now);
     }
 }

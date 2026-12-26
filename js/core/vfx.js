@@ -163,7 +163,8 @@ const FRAGMENT_SHADER = /* glsl */`
         vec4 nz = texture2D(uNoise, r * 0.32 + vec2(vSeed, fract(vSeed * 7.31)));
         float billow = nz.r * 0.7 + nz.g * 0.3;
         float d = length(uv);
-        float dens = smoothstep(0.0, 0.6, (1.0 - d) + (billow - 0.5) * 1.1 - vT * 0.3);
+        float dens = smoothstep(0.0, 0.6, (1.0 - d) + (billow - 0.5) * 1.1 - vT * 0.3)
+                   * (1.0 - smoothstep(0.76, 0.99, d));   // (gone before the quad's side, which cut dense puffs in straight lines)
         float a = vColor.a * dens * uOpacity;
         if (a < 0.012) discard;
         // a lit ball, its surface roughened by the noise
@@ -181,11 +182,13 @@ const FRAGMENT_SHADER = /* glsl */`
         float core    = (1.0 - smoothstep(0.0, 0.3, d)) * uCore;
         float br = texture2D(uNoise, uv * 0.3 + vec2(vSeed, fract(vSeed * 5.7))).r;
         float a = vColor.a * falloff * uOpacity * mix(1.0, 0.45 + 1.1 * br, 0.55);
+        // fire-coloured discs (fireballs; not the fighters' blue exhaust): the noise eats into the rim, more with age
+        // (a clean disc looked like a lens blur), and the temperature ramp, hotter at the centre and in the
+        // noise's bright billows
+        float fireish = smoothstep(0.15, 0.45, vColor.r - vColor.b);
+        a *= mix(1.0, smoothstep(0.05, 0.4, (1.0 - d) * 0.9 + (br - 0.5) * 2.2 - vT * 0.35), fireish);
         if (a < 0.012) discard;
         vec3 c = vColor.rgb * (1.0 + core);
-        // fire-coloured discs (fireballs; not the fighters' blue exhaust): the temperature ramp, hotter at the
-        // centre and in the noise's bright billows
-        float fireish = smoothstep(0.15, 0.45, vColor.r - vColor.b);
         float heat = clamp(vColor.g / max(vColor.r, 0.05), 0.0, 1.0) * (0.55 + 0.45 * falloff) * (0.75 + 0.5 * br) + core * 0.4;
         c = mix(c, fireRamp(heat * 1.25) * max(vColor.r, 0.4) * (1.0 + 0.5 * core), 0.7 * fireish);
         gl_FragColor = vec4(c, a);

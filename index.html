@@ -7,50 +7,50 @@
     <link rel="icon" href="data:,">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="css/styles.css?v=11">
+    <link rel="stylesheet" href="css/styles.css?v=12">
     <!-- Cache-busting (ABILITY_SPEC I-10): import lines never carry a query string; this map gives every module
          changed in the ability rework its version. Keys and values are document-relative, so the map also works
          when the game is served under a sub-path. Bump an entry whenever its module changes. -->
     <script type="importmap">
     {
         "imports": {
-            "./js/core/game.js": "./js/core/game.js?v=cp34",
+            "./js/core/game.js": "./js/core/game.js?v=cp40",
             "./js/core/hud.js": "./js/core/hud.js?v=cp17",
             "./js/core/minimap.js": "./js/core/minimap.js?v=cp23",
             "./js/core/audio.js": "./js/core/audio.js?v=cp16",
             "./js/entities/splash.js": "./js/entities/splash.js?v=cp16",
-            "./js/entities/nuke.js": "./js/entities/nuke.js?v=cp24",
+            "./js/entities/nuke.js": "./js/entities/nuke.js?v=cp40",
             "./js/entities/nukeRules.js": "./js/entities/nukeRules.js?v=cp16",
-            "./js/core/post.js": "./js/core/post.js?v=cp18",
+            "./js/core/post.js": "./js/core/post.js?v=cp40",
             "./js/entities/hangar.js": "./js/entities/hangar.js?v=cp17",
             "./js/core/assets.js": "./js/core/assets.js?v=cp13",
-            "./js/core/ground.js": "./js/core/ground.js?v=cp31",
-            "./js/core/campus.js": "./js/core/campus.js?v=cp25",
-            "./js/core/vfx.js": "./js/core/vfx.js?v=cp36",
-            "./js/core/sky-light.js": "./js/core/sky-light.js?v=cp36",
+            "./js/core/ground.js": "./js/core/ground.js?v=cp40",
+            "./js/core/campus.js": "./js/core/campus.js?v=cp40",
+            "./js/core/vfx.js": "./js/core/vfx.js?v=cp40",
+            "./js/core/sky-light.js": "./js/core/sky-light.js?v=cp40",
             "./js/entities/strikePlan.js": "./js/entities/strikePlan.js?v=cp13",
             "./js/entities/dropProfiles.js": "./js/entities/dropProfiles.js?v=cp13",
             "./js/physics/ballistics.js": "./js/physics/ballistics.js?v=cp13",
-            "./js/entities/pathViz.js": "./js/entities/pathViz.js?v=cp13",
-            "./js/entities/plume.js": "./js/entities/plume.js?v=cp38",
-            "./js/entities/treeFire.js": "./js/entities/treeFire.js?v=cp34",
+            "./js/entities/pathViz.js": "./js/entities/pathViz.js?v=cp40",
+            "./js/entities/plume.js": "./js/entities/plume.js?v=cp40",
+            "./js/entities/treeFire.js": "./js/entities/treeFire.js?v=cp40",
             "./js/entities/ability.js": "./js/entities/ability.js?v=cp13",
             "./js/entities/aircraft.js": "./js/entities/aircraft.js?v=cp13",
             "./js/entities/bomb.js": "./js/entities/bomb.js?v=cp13",
             "./js/entities/effects.js": "./js/entities/effects.js?v=cp13",
-            "./js/entities/armyRules.js": "./js/entities/armyRules.js?v=cp17",
+            "./js/entities/armyRules.js": "./js/entities/armyRules.js?v=cp40",
             "./js/entities/army.js": "./js/entities/army.js?v=cp17",
-            "./js/entities/campusNav.js": "./js/entities/campusNav.js?v=cp13",
+            "./js/entities/campusNav.js": "./js/entities/campusNav.js?v=cp40",
             "./js/entities/buildingRules.js": "./js/entities/buildingRules.js?v=cp16",
-            "./js/entities/buildings.js": "./js/entities/buildings.js?v=cp38",
-            "./js/core/scene.js": "./js/core/scene.js?v=cp19",
-            "./js/vfx/strikeFx.js": "./js/vfx/strikeFx.js?v=cp13",
+            "./js/entities/buildings.js": "./js/entities/buildings.js?v=cp40",
+            "./js/core/scene.js": "./js/core/scene.js?v=cp40",
+            "./js/vfx/strikeFx.js": "./js/vfx/strikeFx.js?v=cp40",
             "./js/vfx/aircraftFx.js": "./js/vfx/aircraftFx.js?v=cp13",
             "./js/vfx/cameraFx.js": "./js/vfx/cameraFx.js?v=cp13",
-            "./js/vfx/billows.js": "./js/vfx/billows.js?v=cp13",
-            "./js/vfx/timeline.js": "./js/vfx/timeline.js?v=cp13",
+            "./js/vfx/billows.js": "./js/vfx/billows.js?v=cp40",
+            "./js/vfx/timeline.js": "./js/vfx/timeline.js?v=cp40",
             "./js/vfx/textures.js": "./js/vfx/textures.js?v=cp13",
-            "./js/vfx/impactCore.js": "./js/vfx/impactCore.js?v=cp13",
+            "./js/vfx/impactCore.js": "./js/vfx/impactCore.js?v=cp40",
             "./js/vfx/groundFx.js": "./js/vfx/groundFx.js?v=cp13",
             "./js/vfx/stubs/timeline0.js": "./js/vfx/stubs/timeline0.js?v=cp13",
             "./js/vfx/stubs/layer0.js": "./js/vfx/stubs/layer0.js?v=cp13"
@@ -60,7 +60,7 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
     <script src="js/libs/OBJLoader.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
-    <script type="module" src="js/main.js?v=10"></script>
+    <script type="module" src="js/main.js?v=11"></script>
 </head>
 <body>
 <div id="game-container"></div>
@@ -123,7 +123,7 @@
 <aside class="card side left" id="technique-panel">
     <h3>Bombing method <kbd>T</kbd></h3>
     <button class="opt" data-technique="sc2" style="--c:#00ccff"><svg class="ico"><use href="#i-sc2"/></svg><span><b>Precision strike</b><small>SC2 lane, 64 m</small></span></button>
-    <button class="opt" data-technique="level" style="--c:#3fa9ff"><svg class="ico"><use href="#i-level"/></svg><span><b>Level</b><small>Horizontal run, 40 m</small></span></button>
+    <button class="opt" data-technique="level" style="--c:#3fa9ff"><svg class="ico"><use href="#i-level"/></svg><span><b>Level</b><small>Horizontal run, 100 m</small></span></button>
     <button class="opt" data-technique="dive-level" style="--c:#ff6a2a"><svg class="ico"><use href="#i-dive-level"/></svg><span><b>Dive-Level</b><small>Dive, level out, release</small></span></button>
     <button class="opt" data-technique="dive-glide" style="--c:#ff9900"><svg class="ico"><use href="#i-dive-glide"/></svg><span><b>Dive-Glide</b><small>Release in the dive at θ</small></span></button>
     <button class="opt" data-technique="toss" style="--c:#00cc66"><svg class="ico"><use href="#i-toss"/></svg><span><b>Toss</b><small>Pull up, loft it at θ</small></span></button>
@@ -171,7 +171,7 @@
             <li><kbd>N</kbd> bomb / nuke (a 2 s warning, then everything within 96 m goes; one every 8 s)</li>
             <li><kbd>H</kbd> health bars · <kbd>Q</kbd> graphics HIGH / LOW · <kbd>F</kbd> performance</li>
         </ul>
-        <button id="start-button">Start</button>
+        <button id="start-button" disabled>Loading the campus…</button>
     </div>
 </div>
 </body>

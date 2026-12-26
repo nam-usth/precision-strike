@@ -16,11 +16,15 @@ const FALL_COLOR = 0xffd24a, MARK_COLOR = 0xffffff;
 const sphereGeo = new THREE.SphereGeometry(1.4, 12, 8);
 const ringGeo = new THREE.RingGeometry(2.2, 3.0, 32).rotateX(-Math.PI / 2);
 
+// The three kinds of material a strike's marks use (each strike fades its own copies).
+const lineMat = color => new THREE.MeshBasicMaterial({ color, transparent: true, opacity: OPACITY, depthWrite: false, fog: false });
+const ballMat = () => new THREE.MeshBasicMaterial({ color: MARK_COLOR, transparent: true, opacity: OPACITY, depthWrite: false });
+const aimMat = () => new THREE.MeshBasicMaterial({ color: FALL_COLOR, transparent: true, opacity: OPACITY, depthWrite: false, side: THREE.DoubleSide });
+
 function tube(points, radius, color) {
     const curve = new THREE.CatmullRomCurve3(points.map(p => new THREE.Vector3(p.x, p.y, p.z)), false, 'centripetal');
     const segs = Math.min(400, Math.max(8, Math.round(curve.getLength() / 3)));
-    const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: OPACITY, depthWrite: false, fog: false });
-    const m = new THREE.Mesh(new THREE.TubeGeometry(curve, segs, radius, 6, false), mat);
+    const m = new THREE.Mesh(new THREE.TubeGeometry(curve, segs, radius, 6, false), lineMat(color));
     m.renderOrder = 3;
     return m;
 }
@@ -30,6 +34,13 @@ export class PathViz {
         this.scene = scene;
         this.visible = true;
         this.items = [];   // { group, mats, tEnd }
+        // One hidden mesh of each material kind, never disposed: three.js frees a program with its last material, so
+        // without them every strike after a pause compiled the paths' shaders again (a 0.6-0.9 s stall at the click).
+        // compile() in the game's warm-up covers hidden meshes too.
+        this._keep = new THREE.Group();
+        this._keep.visible = false;
+        for (const m of [lineMat(MARK_COLOR), ballMat(), aimMat()]) this._keep.add(new THREE.Mesh(sphereGeo, m));
+        scene.add(this._keep);
     }
 
     // ability: a StrikeAbility just cast; t0: the sim time of the click (s).
@@ -43,9 +54,9 @@ export class PathViz {
             const N = fallTicksOf(lane), fall = [];
             for (let t = 0; t <= N; t++) fall.push(bombAt(lane, t, {}));
             const fallMesh = tube(fall, FALL_R, FALL_COLOR);
-            const rel = new THREE.Mesh(sphereGeo, new THREE.MeshBasicMaterial({ color: MARK_COLOR, transparent: true, opacity: OPACITY, depthWrite: false }));
+            const rel = new THREE.Mesh(sphereGeo, ballMat());
             rel.position.set(fall[0].x, fall[0].y, fall[0].z);
-            const aim = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: FALL_COLOR, transparent: true, opacity: OPACITY, depthWrite: false, side: THREE.DoubleSide }));
+            const aim = new THREE.Mesh(ringGeo, aimMat());
             aim.position.set(lane.aim.x, 0.3, lane.aim.z);
             for (const m of [pathMesh, fallMesh, rel, aim]) { group.add(m); mats.push(m.material); }
             last = Math.max(last, lane.impactTick);

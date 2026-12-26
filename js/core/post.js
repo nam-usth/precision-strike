@@ -72,15 +72,36 @@ const FS_COMPOSITE = `uniform sampler2D uScene, uBloom; uniform vec2 uBloomTexel
     uniform float uBloomStrength, uExposure, uKnee, uAspect, uVignette, uContrast, uSat;
     uniform vec3 uFlashColor; uniform vec2 uFlashPos; uniform float uFlashRadius, uFlashGlobal;   // the nuke's flash (nuke.js)
     varying vec2 vUv;
+    uniform vec2 uSceneTexel; uniform float uFxaa;
+    // Without MSAA (LOW, or HIGH on a slow GPU) the edges are smoothed here (FXAA, its short form): along the edge
+    // through this pixel, two or four reads; a flat spot is returned as it is. Luma of at most 1: fire does not smear.
+    float luma( vec3 c ) { return dot( min( c, vec3( 1.0 ) ), vec3( 0.299, 0.587, 0.114 ) ); }
+    vec3 sceneAA( vec2 uv ) {
+      vec3 m = texture2D( uScene, uv ).rgb;
+      if ( uFxaa < 0.5 ) return m;
+      vec2 t = uSceneTexel;
+      float a = luma( texture2D( uScene, uv + vec2( -t.x, t.y ) ).rgb ), b = luma( texture2D( uScene, uv + t ).rgb );
+      float c = luma( texture2D( uScene, uv - t ).rgb ), d = luma( texture2D( uScene, uv + vec2( t.x, -t.y ) ).rgb ), l = luma( m );
+      float lo = min( l, min( min( a, b ), min( c, d ) ) ), hi = max( l, max( max( a, b ), max( c, d ) ) );
+      if ( hi - lo < max( 0.04, 0.125 * hi ) ) return m;
+      vec2 e = vec2( ( a + b ) - ( c + d ), ( a + c ) - ( b + d ) );
+      e = clamp( e / ( min( abs( e.x ), abs( e.y ) ) + max( ( a + b + c + d ) * 0.03125, 0.0078125 ) ), -8.0, 8.0 ) * t;
+      vec3 s = 0.5 * ( texture2D( uScene, uv - e / 6.0 ).rgb + texture2D( uScene, uv + e / 6.0 ).rgb );
+      vec3 w = 0.5 * s + 0.25 * ( texture2D( uScene, uv - e * 0.5 ).rgb + texture2D( uScene, uv + e * 0.5 ).rgb );
+      float lw = luma( w );
+      return lw < lo || lw > hi ? s : w;
+    }
     float ign( vec2 p ) { return fract( 52.9829189 * fract( dot( p, vec2( 0.06711056, 0.00583715 ) ) ) ); }
     void main() {
-      vec3 c = texture2D( uScene, vUv ).rgb;
+      vec3 c = sceneAA( vUv );
       vec2 bt = uBloomTexel * 0.5;   // four bilinear taps: a tent over the bloom's first level
       vec3 b = texture2D( uBloom, vUv - bt ).rgb + texture2D( uBloom, vUv + bt ).rgb
              + texture2D( uBloom, vUv + vec2( bt.x, -bt.y ) ).rgb + texture2D( uBloom, vUv + vec2( -bt.x, bt.y ) ).rgb;
       c += b * ( 0.25 * uBloomStrength );
       vec2 fd = ( vUv - uFlashPos ) * vec2( uAspect, 1.0 );
       c = max( c * uExposure + uFlashColor * ( uFlashGlobal + exp( -dot( fd, fd ) / max( uFlashRadius * uFlashRadius, 1e-4 ) ) ), vec3( 0.0 ) );
+      // a punched exposure (the nuke's flash) whites the frame out, warm: a brighter lawn or lake only went neon
+      c = mix( c, vec3( 1.0, 0.97, 0.92 ) * max( dot( c, vec3( 0.2126, 0.7152, 0.0722 ) ), 1.0 ), 0.94 * pow( clamp( ( uExposure - 1.0 ) / 4.0, 0.0, 1.0 ), 0.35 ) );
       float m = max( c.r, max( c.g, c.b ) );
       if ( m > uKnee ) {
         float s = min( ( m - uKnee ) / ( 1.0 - uKnee ), 1e4 );
@@ -122,6 +143,7 @@ export class Post {
         this.comp = mat(FS_COMPOSITE, { uScene: { value: null }, uBloom: { value: null }, uBloomTexel: { value: new THREE.Vector2() },
             uBloomStrength: { value: .6 }, uExposure: { value: 1 }, uKnee: { value: .9 }, uAspect: { value: 1 }, uVignette: { value: .14 },
             uContrast: { value: GRADE.contrast }, uSat: { value: GRADE.saturation },
+            uSceneTexel: { value: new THREE.Vector2() }, uFxaa: { value: 0 },
             uFlashColor: { value: new THREE.Color(0, 0, 0) }, uFlashPos: { value: new THREE.Vector2(.5, .5) }, uFlashRadius: { value: .35 }, uFlashGlobal: { value: 0 } });
 
         // one triangle over the whole target
@@ -232,6 +254,7 @@ export class Post {
         u.uExposure.value = this.exposure;
         u.uFlashColor.value.copy(this.flashColor); u.uFlashPos.value.copy(this.flashPos); u.uFlashRadius.value = this.flashRadius; u.uFlashGlobal.value = this.flashGlobal;
         u.uAspect.value = this.rt.width / this.rt.height;
+        u.uSceneTexel.value.set(1 / this.rt.width, 1 / this.rt.height); u.uFxaa.value = this.samples[this.quality] ? 0 : 1;
         this._pass(this.comp, null);
         r.autoClear = true;
     }

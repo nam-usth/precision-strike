@@ -90,8 +90,31 @@ function patchFoliage(m) {
     transformed.x += sw * ( sin( windTime * 1.1 + ph ) + 0.4 * sin( windTime * 2.7 + ph * 1.7 ) );
     transformed.z += sw * 0.6 * sin( windTime * 0.9 + ph * 1.3 );
   }
-  #endif`);
-        sh.vertexShader = 'uniform float windTime;\n' + sh.vertexShader;
+  vLeafP = transformed * length( instanceMatrix[ 0 ].xyz ) + instanceMatrix[ 3 ].xyz;
+  #else
+  vLeafP = transformed;
+  #endif`).replace('#include <fog_vertex>', `#include <fog_vertex>
+  vLeafD = -mvPosition.z;`);
+        sh.vertexShader = 'uniform float windTime;\nvarying vec3 vLeafP;\nvarying float vLeafD;\n' + sh.vertexShader;
+        // clumps of leaves with dark gaps between them (a crown was a smooth shiny ball), fading out before they
+        // get smaller than a pixel; and the lit green held to an olive, never lime
+        sh.fragmentShader = `varying vec3 vLeafP;
+varying float vLeafD;
+float leafH( vec3 p ) { p = fract( p * vec3( 0.1031, 0.1030, 0.0973 ) ); p += dot( p, p.yxz + 33.33 ); return fract( ( p.x + p.y ) * p.z ); }
+float leafN( vec3 p ) {
+  vec3 i = floor( p ), f = fract( p ); f = f * f * ( 3.0 - 2.0 * f );
+  return mix( mix( mix( leafH( i ), leafH( i + vec3( 1, 0, 0 ) ), f.x ), mix( leafH( i + vec3( 0, 1, 0 ) ), leafH( i + vec3( 1, 1, 0 ) ), f.x ), f.y ),
+              mix( mix( leafH( i + vec3( 0, 0, 1 ) ), leafH( i + vec3( 1, 0, 1 ) ), f.x ), mix( leafH( i + vec3( 0, 1, 1 ) ), leafH( i + vec3( 1 ) ), f.x ), f.y ), f.z );
+}
+` + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+  {
+    float leaf = smoothstep( 0.0, 0.08, diffuseColor.g - diffuseColor.r );   // (not the trunks, not a burnt tree)
+    float n1 = leafN( vLeafP * 1.9 ), n2 = leafN( vLeafP * 5.3 + 7.0 ), n3 = leafN( vLeafP * 11.0 + 3.0 );
+    float k = mix( 1.0, 0.68 + 0.6 * smoothstep( 0.3, 0.7, n1 ), 1.0 - smoothstep( 300.0, 800.0, vLeafD ) );
+    k *= mix( 1.0, 0.62 + 0.72 * smoothstep( 0.25, 0.7, n2 ), 1.0 - smoothstep( 120.0, 320.0, vLeafD ) );
+    k *= mix( 1.0, 0.65 + 0.7 * n3, 1.0 - smoothstep( 50.0, 150.0, vLeafD ) );
+    diffuseColor.rgb = mix( diffuseColor.rgb, mix( vec3( dot( diffuseColor.rgb, vec3( 0.3, 0.6, 0.1 ) ) ), diffuseColor.rgb, 0.82 ) * vec3( 0.95, 0.83, 1.0 ) * k, leaf );
+  }`);
     };
     m.customProgramCacheKey = () => 'foliage';
 }
@@ -99,8 +122,27 @@ function patchFoliage(m) {
 // The slab texture's classes as a texture on the slab's uv (ground.js patchCampusGround): r water blurred by
 // MASK_BLUR[0] px (the shore a ramp), g lawn (MASK_BLUR[1]), b water blurred by MASK_BLUR[2] (deep in the middle
 // of a lake). Water, paved and footpath: the walking grid's colour rules (_buildNav); lawn is the rest of the slab.
-const MASK_BLUR = [2, 1, 9];
-function groundMask({ px, W, H }) {
+// a: how far inside the slab's outline, 0 on it to 1 from EDGE_BLEND u in (there the lawn runs into the field).
+const MASK_BLUR = [2, 1, 9], EDGE_BLEND = 40;
+function groundMask({ px, W, H, toUv }, slab) {
+    // the outline: the sides only one of the slab's triangles has
+    const sides = new Map();
+    for (const t of slab) for (const [a, b] of [[0, 2], [2, 4], [4, 0]]) {
+        const key = [[t[a], t[a + 1]], [t[b], t[b + 1]]].map(p => p.map(v => v.toFixed(1)).join()).sort().join('|');
+        sides.set(key, sides.has(key) ? null : [t[a], t[a + 1], t[b], t[b + 1]]);
+    }
+    const outline = [...sides.values()].filter(Boolean);
+    const [ua, va] = toUv(0, 0), [ub, vb] = toUv(100, 100);
+    const inside = (i, j) => {   // of pixel (i, j)
+        const x = 100 * ((i + 0.5) / W - ua) / (ub - ua), z = 100 * ((j + 0.5) / H - va) / (vb - va);
+        let d2 = EDGE_BLEND * EDGE_BLEND;
+        for (const [ax, az, bx, bz] of outline) {
+            const dx = bx - ax, dz = bz - az, k = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+            const ex = x - ax - k * dx, ez = z - az - k * dz;
+            d2 = Math.min(d2, ex * ex + ez * ez);
+        }
+        return Math.sqrt(d2) / EDGE_BLEND;
+    };
     const layer = (test, blur) => {
         const c = document.createElement('canvas');
         c.width = W; c.height = H;
@@ -124,7 +166,7 @@ function groundMask({ px, W, H }) {
     };
     const R = layer(water, MASK_BLUR[0]), G = layer(lawn, MASK_BLUR[1]), B = layer(water, MASK_BLUR[2]);
     const data = new Uint8Array(W * H * 4);
-    for (let o = 0; o < data.length; o += 4) { data[o] = R[o]; data[o + 1] = G[o]; data[o + 2] = B[o]; data[o + 3] = 255; }
+    for (let o = 0; o < data.length; o += 4) { data[o] = R[o]; data[o + 1] = G[o]; data[o + 2] = B[o]; data[o + 3] = 255 * inside((o / 4) % W, Math.floor(o / 4 / W)); }
     const t = new THREE.DataTexture(data, W, H, THREE.RGBAFormat);
     t.flipY = false;   // (as the export's map: row 0 is v = 0)
     t.magFilter = t.minFilter = THREE.LinearFilter;
@@ -238,6 +280,7 @@ export class Campus {
             if (m.map) { m.map.encoding = THREE.LinearEncoding; m.map.anisotropy = aniso; m.map.needsUpdate = true; }
             m.metalness = 0;
             m.color.multiplyScalar(ALBEDO);
+            if (o.name === 'ground_edge') { o.visible = false; return; }   // the slab's dark side wall: the field meets the slab instead (it read as a tray on a lawn)
             if (o.name.startsWith('ground_')) { o.receiveShadow = true; m.side = THREE.FrontSide; return; }
             if (ids.has(o.name)) { o.castShadow = o.receiveShadow = true; o.userData.building = true; }
         });
@@ -254,7 +297,7 @@ export class Campus {
         // the slab's shading (ground.js patchCampusGround): where its texture shows water and lawn. Past the slab
         // the terrain's field runs on (ground.js _applyTheme), drawn first and writing no depth
         this.groundMesh = ground;
-        this.groundMask = groundPx ? groundMask(groundPx) : null;
+        this.groundMask = groundPx ? groundMask(groundPx, this._slab) : null;
 
         this.meta = meta;
         this._trees = trees;

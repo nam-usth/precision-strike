@@ -9,4 +9,6 @@ game.init().catch(err => {
     const s = document.getElementById('status');
     s.textContent = 'Failed to start: ' + err.message;
     s.classList.add('warn');
+    const b = document.getElementById('start-button');   // (the start screen covers the status line)
+    if (b) b.textContent = 'Failed to start';
 });

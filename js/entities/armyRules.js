@@ -394,18 +394,23 @@ export function gateFor(u, gates, wave) {
     return best;
 }
 
-// The wave rule, pure. A dead slot is ready REFILL_DELAY_TICKS after it became empty; while no
-// reticle is live, every ready slot is scheduled in this tick, and those form wave number `wave`: they start
+// The wave rule, pure. A dead slot is ready REFILL_DELAY_TICKS after it became empty; every ready slot is
+// scheduled in this tick, and those form wave number `wave`: nobody comes out of a gate within GATE_CLEAR u of a
+// live reticle (2026-12-26: one bomb in the air anywhere held every gate shut, so under steady fire the enemy never
+// came back); with every gate closed the wave waits. They start
 // WAVE_GAP_TICKS apart in slot order, each at its gateFor gate (gates [{ x, z }]: walkable points, the
 // building doors and campus entrances). Returns [{ index, slot, startTick, x, z }], or a shared frozen empty
 // array (called every tick: no allocation then); queueRefill applies them, and the caller counts waves.
+const GATE_CLEAR = 40;
 export function refillSchedule(units, tick, liveAims, wave, gates) {
-    if (liveAims && liveAims.length) return NONE;
     if (!units.some(u => isReady(u, tick))) return NONE;
+    const open = liveAims && liveAims.length
+        ? gates.filter(g => !liveAims.some(a => Math.hypot(g.x - a.x, g.z - a.z) < GATE_CLEAR)) : gates;
+    if (!open.length) return NONE;
     const ready = units.filter(u => isReady(u, tick));
     ready.sort((a, b) => a.index - b.index);
     return ready.map((u, i) => {
-        const g = gateFor(u, gates, wave);
+        const g = gateFor(u, open, wave);
         return { index: u.index, slot: u.slot, startTick: tick + i * WAVE_GAP_TICKS, x: g.x, z: g.z };
     });
 }

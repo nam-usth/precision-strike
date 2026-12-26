@@ -1,3 +1,63 @@
+# CHANGES — Refinement pass: the hand-over to smoke, hits on roofs, water, sky, controls, no stalls (2026-12-26)
+
+Owner: "refine". Four read-only reviews (the blast, the world, smoothness, play) and my own look at the game; what
+they found and was confirmed in captures, worst first. No rule, damage or timing of a strike changed, except the
+army's refill (below).
+
+**The blast**
+- **Fire to smoke** (`timeline.js` DEAD, `plume.js` COLUMN_SMOKE): the column died into a pale see-through grey slab
+  with cut-out edges, then black smoke poked out of its top. Now the fire goes out from its foot up and dark puffs
+  take its place at the same height and width: orange, soot, the black plume, one column all the way. This departs
+  on purpose from the grey tuned to the reference GIF: the smoke rows C6 and C7 of `measure.mjs` no longer apply.
+- **A bomb on a building bursts on its roof** (`buildings.roofUnder`, `ev.y` in the hub's layers): it burst on the
+  ground inside, hidden by the walls, the roof cutting the column in two. Fire and smoke burn there too, and go
+  down with the roof. A hit block no longer turns flat orange.
+- **Roof fires sit on the roof under them** (a height per fire spot): the tower's burnt 30 u above its podium, and
+  roof trees went on burning after their building had gone.
+- **A building blown apart** throws rolling balls of fire, not rows of upright candle flames (`buildings.burst`,
+  one more draw call); fire-coloured discs have ragged rims.
+- **The nuke**: the flash is a warm white-out (the lawn went neon lime, the lakes cyan); its cap cools into a dark
+  mushroom of smoke over a stem (`Plumes.addCloud`); it left nothing in the sky.
+- The smoke column no longer tears in two 3 s after a strike, and puffs no longer show straight cut edges. Trees
+  inside the fireball are black at once. Fires no longer bleach sunlit paving to cream (`sky-light.js`: they level
+  off, and add little to what the sun already lights).
+
+**The world**
+- **Lakes** read as water from the opening view: darker shallows, a treeline low in the mirror, less glare.
+- **Sky** (`scene.js` _addSky, one mesh, one program): haze to blue, drifting clouds, two ranges of hills; the field
+  fades into the haze. It was one flat colour behind a hard horizon.
+- **The slab's edge no longer shows** (on LOW a very faint line is left up close): its dark side wall and the stray border line hidden, no sheen on grass, its last
+  40 u blended into the field (mask alpha), the field in the lawn's tone. Blades of grass are a third as long, bare patches
+  fewer, and the lawn and the paving's rim no longer pink.
+- **Broad-leaved crowns** have leaves and gaps (noise in `patchFoliage`); they were smooth lime balls.
+- **Building health bars** show once a building is damaged: 45 full ones covered the opening view.
+- **LOW** (and HIGH once the frame-rate guard drops MSAA) smooths edges in the composite (a short FXAA).
+
+**Controls and rules**
+- The gear closes the menu again; a click beside the menu only closes it (it also dropped a bomb).
+- Side panels fold after a mouse click in them; in a low window an open one lies over the minimap, and the flight
+  line no longer covers the minimap in a narrow one.
+- A left click strikes while the right button orbits; letting go of the right button first no longer leaves the
+  camera turning; a swipe on a touch screen looks around, a tap strikes.
+- **Key C** always switches between the two views, and closes in on the spot the campus view was moved to
+  (`Stage.goView`, was `resetView`). Holding a key no longer flips its setting over and over.
+- **Start** is locked, and says so, until the campus is up (a black, dead screen); a failed start shows there too.
+- **The enemy comes back under steady fire** (`armyRules.refillSchedule`): any bomb in the air held every door shut.
+  Now only doors within 40 u of one.
+- A strike's status line names the fighter and the seconds; a click outside the campus is a warning.
+
+**Smoothness**
+- **0.6–0.9 s stalls at a click are gone** (`pathViz.js`): each strike freed its path's materials, so three.js dropped
+  the shader program and compiled it again for the next one. One hidden mesh of each kind now holds them.
+- **Path search** (`campusNav.findPath`): the same paths (360 of 360 random searches equal to the old code) from
+  kept typed arrays; it made ~3 MB of garbage a search and took up to 20 ms.
+- **Settled debris** is left alone (with 28 ruins, 2.5 ms of every frame and 425 KB sent to the GPU).
+- The harness closes its browser properly (`capture.mjs`, `perf.mjs`, `atlas.mjs`): killed ones left processes of ~300 MB each.
+
+Checked: the six node tests (one check added, one changed in `test_army.mjs`), 20 control checks with real mouse,
+key and touch input, captures HIGH and LOW with no page error and the program count unchanged through
+strikes, a collapse and nukes. Not measured: the frame rate on the owner's own screen.
+
 # CHANGES — Fire: temperature-coloured flames, sparks, fires that light their surroundings (2026-12-10, later)
 
 Owner: "improve the fire effects too; make the VFX cooler, more realistic".
